@@ -1,6 +1,6 @@
 # *opencode-local-provider* OpenCode Plugin
 
-> Fork of [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider), published as `@0xdon0/opencode-local-provider`. It adds optional per-server API keys, adding servers from `/connect`, listing every llama-swap model, and a fallback for any OpenAI-compatible server. Don't install it alongside the original package.
+> CuratedCoding's repair of [thedonmon/opencode-local-provider](https://github.com/thedonmon/opencode-local-provider), based on version 0.3.1 of `@0xdon0/opencode-local-provider` and originally forked from [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider). Install only one variant at a time.
 
 OpenCode plugin that adds a single `local` provider with runtime model detection for local OpenAI-compatible servers.
 
@@ -33,17 +33,17 @@ https://github.com/user-attachments/assets/8693fd22-c311-4cb4-913b-93d5a531b23c
 
 ## Install
 
-```bash
-opencode plugin --global @0xdon0/opencode-local-provider
+Download the compiled npm package from [release v0.3.1-curated.1](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.1). Installation requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
+
+```sh
+cd ~
+npm install --prefix ./.opencode-local-provider/0.3.1-curated.1 --omit=dev https://github.com/CuratedCoding/opencode-local-provider/releases/download/v0.3.1-curated.1/curatedcoding-opencode-local-provider-0.3.1-curated.1.tgz
+npm root --prefix ./.opencode-local-provider/0.3.1-curated.1
 ```
 
-On OpenCode v2:
+Append `/@curatedcoding/opencode-local-provider` to the absolute path printed by the last command. In your OpenCode v2 global configuration, change the `package` value in your existing local-provider plugin entry to that absolute directory. For a new installation, add the directory to the `plugins` array as a package object. Keep any existing `options` and model overrides. On Windows, use forward slashes or escaped backslashes in JSON paths. Install while affected OpenCode sessions are idle.
 
-```bash
-opencode plugin add @0xdon0/opencode-local-provider
-```
-
-OpenCode will install the package and update the config for you. Upgrading from v1? See [Migrating from v1 to v2](#migrating-from-v1-to-v2).
+For OpenCode v1, use the same absolute package directory in the `plugin` array. See [Migrating from v1 to v2](#migrating-from-v1-to-v2) for configuration changes when upgrading OpenCode.
 
 ## Uninstall or switch versions
 
@@ -54,10 +54,10 @@ Before uninstalling, select a different model in any project that uses `local/<t
 Remove the exact package entry from global configuration with:
 
 ```bash
-opencode plugin remove @0xdon0/opencode-local-provider
+opencode plugin remove "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider"
 ```
 
-Use the configured package specifier, including its version, Git reference or local directory if applicable. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
+Use the exact configured package specifier, including its version, Git reference or local directory if applicable. For the upstream package, this may be `@0xdon0/opencode-local-provider@0.3.1`. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
 
 If you also want to delete saved server credentials, disconnect the corresponding targets under `/connect` → **Local LLM Servers** before removing the plugin. Remove any unused `providers.local` model overrides and update any `model` settings that reference this provider.
 
@@ -68,6 +68,13 @@ Remove the plugin's entry from the `plugin` array in your global and applicable 
 ### Switching to a different build
 
 To preserve your configured targets and options, change only the package specifier in the existing plugin entry. Keep the previous specifier for rollback. This also avoids reinstalling the plugin alongside another variant that registers the same `local` provider.
+
+After removing or switching away from this release in all OpenCode configurations, you can uninstall the files installed by npm:
+
+```sh
+cd ~
+npm uninstall --prefix ./.opencode-local-provider/0.3.1-curated.1 @curatedcoding/opencode-local-provider
+```
 
 ## Provider Setup
 
@@ -153,7 +160,7 @@ The same package works with OpenCode v2. Setup differs in a few places:
   {
     "plugins": [
       {
-        "package": "@0xdon0/opencode-local-provider",
+        "package": "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider",
         "options": {
           "includeDefaults": true,
           "targets": {
@@ -201,7 +208,7 @@ v1:
 
 ```json
 {
-  "plugin": ["@0xdon0/opencode-local-provider"],
+  "plugin": ["/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider"],
   "provider": {
     "local": {
       "options": {
@@ -225,7 +232,7 @@ v2:
 {
   "plugins": [
     {
-      "package": "@0xdon0/opencode-local-provider",
+      "package": "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider",
       "options": {
         "targets": {
           "swap": {

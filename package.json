@@ -1,12 +1,12 @@
 {
-  "name": "@0xdon0/opencode-local-provider",
-  "version": "0.3.1",
+  "name": "@curatedcoding/opencode-local-provider",
+  "version": "0.3.1-curated.1",
   "type": "module",
   "license": "MIT",
   "description": "OpenCode plugin that adds a 'local' provider with auto-detection for Ollama, LMStudio, llama.cpp, vLLM, Exo, llama-swap, oMLX, MLX-VLM, and other OpenAI-compatible servers, with optional per-server API keys",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thedonmon/opencode-local-provider.git"
+    "url": "git+https://github.com/CuratedCoding/opencode-local-provider.git"
   },
   "module": "./dist/index.js",
   "main": "./dist/index.js",
@@ -46,11 +46,11 @@
     "@types/bun": "latest"
   },
   "peerDependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "5.9.3"
   },
   "dependencies": {
-    "@opencode-ai/plugin": "^1.18.31",
-    "@opencode-ai/sdk": "^1.18.31",
-    "zod": "^4.4.3"
+    "@opencode-ai/plugin": "1.18.31",
+    "@opencode-ai/sdk": "1.18.31",
+    "zod": "4.4.3"
   }
 }
