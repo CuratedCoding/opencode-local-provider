@@ -24,6 +24,11 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 - **llama.cpp.** Use the tool-calling and vision capabilities reported by `/props`, including explicit false values, and retain them when context must be obtained from slots.
 - **Generic OpenAI-compatible servers.** Use declared model types, modalities and capabilities to filter embedding-only and other explicitly non-chat models. Preserve valid text-chat models with additional capabilities and models with unknown metadata. Recognize tool and vision capability evidence in arrays, maps, supported parameters and input modalities.
 
+### Additional unreleased compatibility improvements
+
+- **vLLM.** Detect Python and Rust vLLM frontends by model ownership, including behind a proxy that changes the HTTP `Server` header. Handle empty inventories for explicitly configured targets, nullable context metadata and reported non-chat models. Use explicit capability metadata when available and preserve existing fallbacks for cards without it.
+- **Exo.** Recover detection of an empty model listing when the server reports the distinctive Exo cluster-state structure. Distinguish an authoritative empty state from a malformed response and respect runner readiness and reported vision capabilities.
+
 ### Credential isolation and capability caching
 
 - **Scope shared API keys.** In both OpenCode v1 and v2, a provider-wide key applies to explicitly configured targets only. Implicit default endpoints are skipped while a shared key is configured. Individual target keys remain supported.

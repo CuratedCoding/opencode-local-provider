@@ -2,7 +2,7 @@ import { LOCAL_PLUGIN_SERVICE } from "../constants"
 import type { LocalModel, LocalProviderKind, LocalTarget } from "../types"
 
 export type ProviderImpl = {
-  detect(url: string, headers?: Record<string, string>): Promise<boolean>
+  detect(url: string, headers?: Record<string, string>, options?: { explicit?: boolean }): Promise<boolean>
   probe(url: string, headers?: Record<string, string>, target?: LocalTarget): Promise<LocalModel[]>
 }
 

@@ -54,7 +54,7 @@ export async function probe(
   if (kind && !options.auto) {
     // Explicit target: try its named detector first and only run discovery on
     // failure, to tell a wrong backend from an authentication problem.
-    detected = (await supportedProviders[kind].detect(root, headers)) ? kind : null
+    detected = (await supportedProviders[kind].detect(root, headers, { explicit: true })) ? kind : null
     if (!detected && kind !== "openai") {
       const found = await detect(root, target.apiKey, kind)
       if (found) throw new Error(`Expected ${kind} at ${url} but detected ${found}`)
