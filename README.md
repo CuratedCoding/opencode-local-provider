@@ -33,7 +33,17 @@ https://github.com/user-attachments/assets/8693fd22-c311-4cb4-913b-93d5a531b23c
 
 ## Install
 
-Download the compiled npm package from [release v0.3.1-curated.1](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.1). Installation requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
+On OpenCode v2, install the pinned release directly from GitHub:
+
+```sh
+opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.1
+```
+
+If switching from an existing local-provider build, replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.1` in your global OpenCode configuration instead. Preserve the plugin's existing options and model overrides. Install while affected OpenCode sessions are idle.
+
+### Installing from the release archive
+
+The compiled npm package is also available from [release v0.3.1-curated.1](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.1). This method requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
 
 ```sh
 cd ~
@@ -54,7 +64,7 @@ Before uninstalling, select a different model in any project that uses `local/<t
 Remove the exact package entry from global configuration with:
 
 ```bash
-opencode plugin remove "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider"
+opencode plugin remove github:CuratedCoding/opencode-local-provider#v0.3.1-curated.1
 ```
 
 Use the exact configured package specifier, including its version, Git reference or local directory if applicable. For the upstream package, this may be `@0xdon0/opencode-local-provider@0.3.1`. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
@@ -160,7 +170,7 @@ The same package works with OpenCode v2. Setup differs in a few places:
   {
     "plugins": [
       {
-        "package": "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider",
+        "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.1",
         "options": {
           "includeDefaults": true,
           "targets": {
@@ -232,7 +242,7 @@ v2:
 {
   "plugins": [
     {
-      "package": "/absolute/path/to/node_modules/@curatedcoding/opencode-local-provider",
+      "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.1",
       "options": {
         "targets": {
           "swap": {
