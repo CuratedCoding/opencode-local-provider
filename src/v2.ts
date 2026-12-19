@@ -474,78 +474,8 @@ export const LocalProviderPluginV2 = {
       )
     }
 
-    // Transforms must be synchronous, so they read the last probe result. A
-    // refresh stages the candidate here and asks OpenCode to replay it.
-    const initial = await probeAll()
-    const source = { models: initial }
-    let published = JSON.stringify(initial)
-    let publishedModels = initial
-    let pendingPublication = false
-    let publicationWarned = false
-    let disposed = false
-    let refreshing: Promise<void> | undefined
-
-    function refresh() {
-      if (disposed) return Promise.resolve()
-      refreshing ??= (async () => {
-        const models = await probeAll()
-        if (disposed) return
-        const next = JSON.stringify(models)
-        // A pending publication is replayed even when discovery is back to
-        // the last published value, repairing a possibly partial reload.
-        if (next === published && !pendingPublication) return
-        // The host replays the transform during reload, so the candidate must
-        // be staged before the call. It is only published on success.
-        source.models = models
-        try {
-          await ctx.provider.reload()
-          if (disposed) return
-          published = next
-          publishedModels = models
-          pendingPublication = false
-          publicationWarned = false
-        } catch (e) {
-          if (disposed) return
-          pendingPublication = true
-          source.models = publishedModels
-          if (!publicationWarned) {
-            publicationWarned = true
-            warn(`Provider reload failed: ${errorMessage(e)}; retrying on the next refresh`)
-          }
-        }
-      })()
-        .catch((e) => {
-          if (!disposed) warn(`Refresh failed: ${errorMessage(e)}`)
-        })
-        .finally(() => {
-          refreshing = undefined
-        })
-      return refreshing
-    }
-
-    await ctx.provider.transform((editor) => {
-      // A `providers.local` block in config can create the provider first.
-      if (editor.get(LOCAL_PROVIDER_ID)) {
-        editor.update(LOCAL_PROVIDER_ID, (provider) => {
-          provider.activation = "enabled"
-          provider.package ||= V2_OPENAI_COMPATIBLE_PACKAGE
-          Object.assign(provider, { integrationID: LOCAL_PROVIDER_INTEGRATION_ID })
-        })
-        editor.models.set(LOCAL_PROVIDER_ID, source.models)
-        return
-      }
-      editor.add({
-        info: {
-          id: LOCAL_PROVIDER_ID,
-          name: LOCAL_PROVIDER_NAME,
-          activation: "enabled",
-          package: V2_OPENAI_COMPATIBLE_PACKAGE,
-          integrationID: LOCAL_PROVIDER_INTEGRATION_ID,
-        } as Provider.Info,
-        models: source.models,
-      })
-    })
-
+    // Register the integration before looking up its saved connections. A
+    // fresh host creates the integration entry when this transform is registered.
     await ctx.integration.transform((editor) => {
       editor.update(LOCAL_TARGETS_INTEGRATION_ID, (integration) => {
         integration.name = LOCAL_TARGETS_INTEGRATION_NAME
@@ -627,6 +557,78 @@ export const LocalProviderPluginV2 = {
           }
         },
         label: (credential) => readMetadata(credential.metadata)?.target,
+      })
+    })
+
+    // Transforms must be synchronous, so they read the last probe result. A
+    // refresh stages the candidate here and asks OpenCode to replay it.
+    const initial = await probeAll()
+    const source = { models: initial }
+    let published = JSON.stringify(initial)
+    let publishedModels = initial
+    let pendingPublication = false
+    let publicationWarned = false
+    let disposed = false
+    let refreshing: Promise<void> | undefined
+
+    function refresh() {
+      if (disposed) return Promise.resolve()
+      refreshing ??= (async () => {
+        const models = await probeAll()
+        if (disposed) return
+        const next = JSON.stringify(models)
+        // A pending publication is replayed even when discovery is back to
+        // the last published value, repairing a possibly partial reload.
+        if (next === published && !pendingPublication) return
+        // The host replays the transform during reload, so the candidate must
+        // be staged before the call. It is only published on success.
+        source.models = models
+        try {
+          await ctx.provider.reload()
+          if (disposed) return
+          published = next
+          publishedModels = models
+          pendingPublication = false
+          publicationWarned = false
+        } catch (e) {
+          if (disposed) return
+          pendingPublication = true
+          source.models = publishedModels
+          if (!publicationWarned) {
+            publicationWarned = true
+            warn(`Provider reload failed: ${errorMessage(e)}; retrying on the next refresh`)
+          }
+        }
+      })()
+        .catch((e) => {
+          if (!disposed) warn(`Refresh failed: ${errorMessage(e)}`)
+        })
+        .finally(() => {
+          refreshing = undefined
+        })
+      return refreshing
+    }
+
+    await ctx.provider.transform((editor) => {
+      // A `providers.local` block in config can create the provider first.
+      if (editor.get(LOCAL_PROVIDER_ID)) {
+        editor.update(LOCAL_PROVIDER_ID, (provider) => {
+          provider.activation = "enabled"
+          provider.package ||= V2_OPENAI_COMPATIBLE_PACKAGE
+          Object.assign(provider, { integrationID: LOCAL_PROVIDER_INTEGRATION_ID })
+        })
+        editor.models.set(LOCAL_PROVIDER_ID, source.models)
+        return
+      }
+      editor.add({
+        info: {
+          id: LOCAL_PROVIDER_ID,
+          name: LOCAL_PROVIDER_NAME,
+          activation: "enabled",
+          package: V2_OPENAI_COMPATIBLE_PACKAGE,
+          integrationID: LOCAL_PROVIDER_INTEGRATION_ID,
+        } as Provider.Info,
+        models: source.models,
       })
     })
 

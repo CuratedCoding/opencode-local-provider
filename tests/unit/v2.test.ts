@@ -317,7 +317,7 @@ function recordingEditor(host: { added: Added[] }) {
   }
 }
 
-type HostSeed = { cache?: unknown; failCacheRead?: boolean; failCacheWrite?: boolean }
+type HostSeed = { cache?: unknown; failCacheRead?: boolean; failCacheWrite?: boolean; integrationRegisteredAtStart?: boolean }
 
 // A minimal v2 host whose every I/O decision is controllable by the test.
 // `broken` makes individual `connection.resolve` calls reject;
@@ -335,6 +335,9 @@ async function startHost(
     options,
     savedConnections: credentials.map((value, index) => ({ id: String(index), credential: value })) as SavedConnection[],
     integrationDown: false,
+    integrationRegistered: seed.integrationRegisteredAtStart ?? true,
+    integrationLookups: [] as boolean[],
+    integrationRegistrations: 0,
     broken: new Set<string>(brokenAtStart),
     failCacheRead: seed.failCacheRead === true,
     failCacheWrite: seed.failCacheWrite === true,
@@ -382,8 +385,12 @@ async function startHost(
     integration: {
       transform: async (fn: (editor: unknown) => void) => {
         fn({ update: () => {}, method: { update: () => {} } })
+        host.integrationRegistered = true
+        host.integrationRegistrations += 1
       },
       get: async () => {
+        host.integrationLookups.push(host.integrationRegistered)
+        if (!host.integrationRegistered) throw new Error("Integration not found: local-targets")
         if (host.integrationDown) throw new Error("integration lookup unavailable")
         return {
           data: {
@@ -1133,6 +1140,75 @@ describe("v2 catalog lifecycle (audit regressions)", () => {
     expect(model.id).toBe("auto/m")
     expect(model.limit?.context).toBe(2048)
     expect(model.capabilities?.input).not.toContain("image")
+    host.cleanup()
+  })
+})
+
+
+
+describe("v2 cold start with saved integration connections", () => {
+  test("registers the integration before the first discovery and publishes saved targets immediately", async () => {
+    const timers = installFakeTimers()
+    const alpha = catalogServer(ALPHA, ["model-a"])
+    const studio = catalogServer(STUDIO, ["model-s"])
+    globalThis.fetch = combine(alpha, studio)
+    const host = await startHost(
+      { includeDefaults: false, targets: { alpha: { url: ALPHA, kind: "openai" } } },
+      [credential("studio", STUDIO, "dummy-key")],
+      [],
+      { integrationRegisteredAtStart: false },
+    )
+
+    expect(host.integrationRegistrations).toBe(1)
+    expect(host.integrationLookups).toEqual([true])
+    expect(host.displayed).toEqual(["alpha/model-a", "studio/model-s"])
+    expect(studio.calls.length).toBeGreaterThan(0)
+
+    await triggerRefresh(timers.timers)
+    expect(host.integrationLookups).toEqual([true, true])
+    expect(host.displayed).toEqual(["alpha/model-a", "studio/model-s"])
+    expect(host.reloadCalls).toBe(0)
+    expect(studio.unexpected).toEqual([])
+    host.cleanup()
+  })
+
+  test("preserves initial discovery when the integration already exists", async () => {
+    installFakeTimers()
+    const studio = catalogServer(STUDIO, ["model-s"])
+    globalThis.fetch = combine(studio)
+    const host = await startHost(
+      { includeDefaults: false },
+      [credential("studio", STUDIO, "dummy-key")],
+      [],
+      { integrationRegisteredAtStart: true },
+    )
+
+    expect(host.integrationLookups).toEqual([true])
+    expect(host.displayed).toEqual(["studio/model-s"])
+    expect(host.reloadCalls).toBe(0)
+    host.cleanup()
+  })
+
+  test("does not probe an initially unresolvable credential and discovers it on recovery", async () => {
+    const timers = installFakeTimers()
+    const alpha = catalogServer(ALPHA, ["model-a"])
+    const studio = catalogServer(STUDIO, ["model-s"])
+    globalThis.fetch = combine(alpha, studio)
+    const host = await startHost(
+      { includeDefaults: false, targets: { alpha: { url: ALPHA, kind: "openai" } } },
+      [credential("studio", STUDIO, "dummy-key")],
+      ["0"],
+      { integrationRegisteredAtStart: false },
+    )
+
+    expect(host.integrationLookups).toEqual([true])
+    expect(host.displayed).toEqual(["alpha/model-a"])
+    expect(studio.calls).toHaveLength(0)
+
+    host.broken.delete("0")
+    await triggerRefresh(timers.timers)
+    expect(host.displayed).toEqual(["alpha/model-a", "studio/model-s"])
+    expect(host.reloadCalls).toBe(1)
     host.cleanup()
   })
 })
