@@ -45,6 +45,30 @@ opencode plugin add @0xdon0/opencode-local-provider
 
 OpenCode will install the package and update the config for you. Upgrading from v1? See [Migrating from v1 to v2](#migrating-from-v1-to-v2).
 
+## Uninstall or switch versions
+
+Before uninstalling, select a different model in any project that uses `local/<target>/<model>` as its default. Back up the applicable `opencode.json` or `opencode.jsonc` configuration. OpenCode v2 watches config files, so make the change while affected sessions are idle.
+
+### OpenCode v2
+
+Remove the exact package entry from global configuration with:
+
+```bash
+opencode plugin remove @0xdon0/opencode-local-provider
+```
+
+Use the configured package specifier, including its version, Git reference or local directory if applicable. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
+
+If you also want to delete saved server credentials, disconnect the corresponding targets under `/connect` → **Local LLM Servers** before removing the plugin. Remove any unused `providers.local` model overrides and update any `model` settings that reference this provider.
+
+### OpenCode v1
+
+Remove the plugin's entry from the `plugin` array in your global and applicable project configuration. If you no longer need the target settings or model overrides, remove the `provider.local` block as well. Keep a backup if you may reinstall later.
+
+### Switching to a different build
+
+To preserve your configured targets and options, change only the package specifier in the existing plugin entry. Keep the previous specifier for rollback. This also avoids reinstalling the plugin alongside another variant that registers the same `local` provider.
+
 ## Provider Setup
 
 Default targets are enabled automatically for these backends and ports:
