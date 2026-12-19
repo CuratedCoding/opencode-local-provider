@@ -2,7 +2,7 @@
 // package.json
 var package_default = {
   name: "@curatedcoding/opencode-local-provider",
-  version: "0.3.1-curated.2",
+  version: "0.3.1-curated.3",
   type: "module",
   license: "MIT",
   description: "OpenCode plugin that adds a 'local' provider with auto-detection for Ollama, LMStudio, llama.cpp, vLLM, Exo, llama-swap, oMLX, MLX-VLM, and other OpenAI-compatible servers, with optional per-server API keys",
@@ -76,31 +76,64 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 
 // src/providers/exo.ts
 import { z } from "zod";
-var ExoStateSchema = z.object({
-  instances: z.record(z.string(), z.object({
-    MlxRingInstance: z.object({
-      shardAssignments: z.object({
-        modelId: z.string().optional(),
-        nodeToRunner: z.record(z.string(), z.string()).optional(),
-        runnerToShard: z.record(z.string(), z.object({
-          PipelineShardMetadata: z.object({
-            modelCard: z.object({
-              contextLength: z.number().optional(),
-              capabilities: z.array(z.string()).optional(),
-              vision: z.unknown().optional()
-            }).optional()
-          }).optional()
-        })).optional()
-      }).optional()
+var ModelCardSchema = z.object({
+  contextLength: z.number().optional(),
+  capabilities: z.array(z.string()).optional(),
+  vision: z.unknown().optional()
+});
+var StateInstanceSchema = z.object({
+  MlxRingInstance: z.object({
+    shardAssignments: z.object({
+      modelId: z.string().optional(),
+      nodeToRunner: z.record(z.string(), z.string()).optional(),
+      runnerToShard: z.record(z.string(), z.object({
+        PipelineShardMetadata: z.object({
+          modelCard: ModelCardSchema.optional()
+        }).optional()
+      })).optional()
     }).optional()
-  })).optional(),
+  }).optional()
+});
+var ExoStateSchema = z.object({
+  instances: z.record(z.string(), StateInstanceSchema),
   runners: z.record(z.string(), z.object({
     RunnerReady: z.unknown().optional()
-  })).optional()
+  }))
+});
+var ExoStateSignalSchema = z.object({
+  instances: z.record(z.string(), z.unknown()),
+  runners: z.record(z.string(), z.unknown()),
+  topology: z.object({
+    nodes: z.array(z.string()),
+    connections: z.record(z.string(), z.unknown())
+  })
 });
 var ModelsResponseSchema = z.object({
   data: z.array(z.object({ owned_by: z.string().optional() })).optional()
 });
+function isReady(runner) {
+  return runner !== undefined && typeof runner.RunnerReady === "object" && runner.RunnerReady !== null;
+}
+function reportsVision(modelCard) {
+  if (modelCard?.capabilities?.includes("vision") === true)
+    return true;
+  if (modelCard?.vision === true)
+    return true;
+  return modelCard !== undefined && typeof modelCard.vision === "object" && modelCard.vision !== null;
+}
+async function hasExoStateSignal(url, headers) {
+  try {
+    const res = await fetch(url + "/state", {
+      headers,
+      signal: AbortSignal.timeout(1000)
+    });
+    if (!res.ok)
+      return false;
+    return ExoStateSignalSchema.safeParse(await res.json()).success;
+  } catch {
+    return false;
+  }
+}
 async function detect(url, headers) {
   try {
     const res = await fetch(url + "/v1/models", {
@@ -113,7 +146,11 @@ async function detect(url, headers) {
     if (!parsed.success)
       return false;
     const data = parsed.data.data;
-    return data != null && data.length > 0 && data.every((item) => item.owned_by === "exo");
+    if (!data)
+      return false;
+    if (data.length === 0)
+      return hasExoStateSignal(url, headers);
+    return data.every((item) => item.owned_by === "exo");
   } catch {
     return false;
   }
@@ -125,17 +162,20 @@ async function probe(url, headers) {
   });
   if (!res.ok)
     throw new Error(`Exo probe failed: ${res.status}`);
-  const body = ExoStateSchema.parse(await res.json());
-  const instances = Object.values(body.instances ?? {});
-  const runners = body.runners ?? {};
-  return instances.flatMap((entry) => {
+  let body;
+  try {
+    body = ExoStateSchema.parse(await res.json());
+  } catch {
+    throw new Error("Exo probe failed: invalid response");
+  }
+  return Object.values(body.instances).flatMap((entry) => {
     const instance = entry.MlxRingInstance;
     const assignments = instance?.shardAssignments;
     const modelId = assignments?.modelId;
     if (!modelId)
       return [];
     const runnerId = Object.values(assignments.nodeToRunner ?? {})[0];
-    if (!runnerId || !("RunnerReady" in (runners[runnerId] ?? {})))
+    if (!runnerId || !isReady(body.runners[runnerId]))
       return [];
     const modelCard = assignments.runnerToShard?.[runnerId]?.PipelineShardMetadata?.modelCard;
     return [
@@ -143,7 +183,7 @@ async function probe(url, headers) {
         id: modelId,
         context: modelCard?.contextLength ?? 0,
         toolcall: modelCard?.capabilities?.includes("tools") ?? false,
-        vision: modelCard?.capabilities?.includes("vision") ?? modelCard?.vision != null
+        vision: reportsVision(modelCard)
       }
     ];
   });
@@ -909,15 +949,8 @@ var omlx = {
 var omlx_default = omlx;
 
 // src/providers/vllm.ts
-import { z as z9 } from "zod";
-var ModelsResponseSchema5 = z9.object({
-  data: z9.array(z9.object({
-    id: z9.string(),
-    owned_by: z9.string().optional(),
-    max_model_len: z9.number().optional()
-  })).optional()
-});
-async function detect9(url, headers) {
+var VLLM_OWNERS = new Set(["vllm", "vllm-frontend-rs"]);
+async function detect9(url, headers, options) {
   try {
     const res = await fetch(url + "/v1/models", {
       headers,
@@ -925,15 +958,14 @@ async function detect9(url, headers) {
     });
     if (!res.ok)
       return false;
-    if (res.headers.get("Server")?.toLowerCase() !== "uvicorn")
-      return false;
-    const parsed = ModelsResponseSchema5.safeParse(await res.json());
+    const parsed = ModelsResponseSchema3.safeParse(await res.json());
     if (!parsed.success)
       return false;
     const data = parsed.data.data;
-    if (!data)
-      return false;
-    return data.length === 0 || data[0]?.owned_by === "vllm";
+    if (!data.length)
+      return options?.explicit === true;
+    const owners = data.map((item) => item.owned_by).filter((owner) => owner != null && owner !== "");
+    return owners.length > 0 && owners.every((owner) => typeof owner === "string" && VLLM_OWNERS.has(owner));
   } catch {
     return false;
   }
@@ -945,15 +977,22 @@ async function probe9(url, headers) {
   });
   if (!res.ok)
     throw new Error(`vLLM probe failed: ${res.status}`);
-  const body = ModelsResponseSchema5.parse(await res.json());
-  if (!body.data)
-    throw new Error("vLLM probe failed: no data field");
-  return body.data.map((item) => ({
-    id: item.id,
-    context: item.max_model_len ?? 0,
-    toolcall: true,
-    vision: item.id.toLowerCase().includes("vl")
-  }));
+  let body;
+  try {
+    body = ModelsResponseSchema3.parse(await res.json());
+  } catch {
+    throw new Error("vLLM probe failed: invalid response");
+  }
+  return body.data.filter(isChatModel).map((item) => {
+    const evidence = capabilityEvidence(item);
+    const context = typeof item.max_model_len === "number" && item.max_model_len > 0 ? item.max_model_len : modelFromListing(item).context;
+    return {
+      id: item.id,
+      context,
+      toolcall: evidence.toolcall ?? true,
+      vision: evidence.vision ?? item.id.toLowerCase().includes("vl")
+    };
+  });
 }
 var vllm = {
   detect: detect9,
@@ -1341,7 +1380,7 @@ async function probe10(url, kind, target = {}, options = {}) {
   const headers = authHeaders(target.apiKey);
   let detected;
   if (kind && !options.auto) {
-    detected = await supportedProviders[kind].detect(root, headers) ? kind : null;
+    detected = await supportedProviders[kind].detect(root, headers, { explicit: true }) ? kind : null;
     if (!detected && kind !== "openai") {
       const found = await detect10(root, target.apiKey, kind);
       if (found)
@@ -1797,72 +1836,6 @@ var LocalProviderPluginV2 = {
     if (getProviderApiKey({ options: ctx.options }) && ctx.options.includeDefaults !== false) {
       warn("A provider-wide apiKey is configured, so built-in default targets are skipped; add any default endpoint you use as an explicit target to include it.");
     }
-    const initial = await probeAll();
-    const source = { models: initial };
-    let published = JSON.stringify(initial);
-    let publishedModels = initial;
-    let pendingPublication = false;
-    let publicationWarned = false;
-    let disposed = false;
-    let refreshing;
-    function refresh() {
-      if (disposed)
-        return Promise.resolve();
-      refreshing ??= (async () => {
-        const models = await probeAll();
-        if (disposed)
-          return;
-        const next = JSON.stringify(models);
-        if (next === published && !pendingPublication)
-          return;
-        source.models = models;
-        try {
-          await ctx.provider.reload();
-          if (disposed)
-            return;
-          published = next;
-          publishedModels = models;
-          pendingPublication = false;
-          publicationWarned = false;
-        } catch (e) {
-          if (disposed)
-            return;
-          pendingPublication = true;
-          source.models = publishedModels;
-          if (!publicationWarned) {
-            publicationWarned = true;
-            warn(`Provider reload failed: ${errorMessage3(e)}; retrying on the next refresh`);
-          }
-        }
-      })().catch((e) => {
-        if (!disposed)
-          warn(`Refresh failed: ${errorMessage3(e)}`);
-      }).finally(() => {
-        refreshing = undefined;
-      });
-      return refreshing;
-    }
-    await ctx.provider.transform((editor) => {
-      if (editor.get(LOCAL_PROVIDER_ID)) {
-        editor.update(LOCAL_PROVIDER_ID, (provider) => {
-          provider.activation = "enabled";
-          provider.package ||= V2_OPENAI_COMPATIBLE_PACKAGE;
-          Object.assign(provider, { integrationID: LOCAL_PROVIDER_INTEGRATION_ID });
-        });
-        editor.models.set(LOCAL_PROVIDER_ID, source.models);
-        return;
-      }
-      editor.add({
-        info: {
-          id: LOCAL_PROVIDER_ID,
-          name: LOCAL_PROVIDER_NAME,
-          activation: "enabled",
-          package: V2_OPENAI_COMPATIBLE_PACKAGE,
-          integrationID: LOCAL_PROVIDER_INTEGRATION_ID
-        },
-        models: source.models
-      });
-    });
     await ctx.integration.transform((editor) => {
       editor.update(LOCAL_TARGETS_INTEGRATION_ID, (integration) => {
         integration.name = LOCAL_TARGETS_INTEGRATION_NAME;
@@ -1941,6 +1914,72 @@ var LocalProviderPluginV2 = {
           };
         },
         label: (credential) => readMetadata(credential.metadata)?.target
+      });
+    });
+    const initial = await probeAll();
+    const source = { models: initial };
+    let published = JSON.stringify(initial);
+    let publishedModels = initial;
+    let pendingPublication = false;
+    let publicationWarned = false;
+    let disposed = false;
+    let refreshing;
+    function refresh() {
+      if (disposed)
+        return Promise.resolve();
+      refreshing ??= (async () => {
+        const models = await probeAll();
+        if (disposed)
+          return;
+        const next = JSON.stringify(models);
+        if (next === published && !pendingPublication)
+          return;
+        source.models = models;
+        try {
+          await ctx.provider.reload();
+          if (disposed)
+            return;
+          published = next;
+          publishedModels = models;
+          pendingPublication = false;
+          publicationWarned = false;
+        } catch (e) {
+          if (disposed)
+            return;
+          pendingPublication = true;
+          source.models = publishedModels;
+          if (!publicationWarned) {
+            publicationWarned = true;
+            warn(`Provider reload failed: ${errorMessage3(e)}; retrying on the next refresh`);
+          }
+        }
+      })().catch((e) => {
+        if (!disposed)
+          warn(`Refresh failed: ${errorMessage3(e)}`);
+      }).finally(() => {
+        refreshing = undefined;
+      });
+      return refreshing;
+    }
+    await ctx.provider.transform((editor) => {
+      if (editor.get(LOCAL_PROVIDER_ID)) {
+        editor.update(LOCAL_PROVIDER_ID, (provider) => {
+          provider.activation = "enabled";
+          provider.package ||= V2_OPENAI_COMPATIBLE_PACKAGE;
+          Object.assign(provider, { integrationID: LOCAL_PROVIDER_INTEGRATION_ID });
+        });
+        editor.models.set(LOCAL_PROVIDER_ID, source.models);
+        return;
+      }
+      editor.add({
+        info: {
+          id: LOCAL_PROVIDER_ID,
+          name: LOCAL_PROVIDER_NAME,
+          activation: "enabled",
+          package: V2_OPENAI_COMPATIBLE_PACKAGE,
+          integrationID: LOCAL_PROVIDER_INTEGRATION_ID
+        },
+        models: source.models
       });
     });
     const abort = new AbortController;

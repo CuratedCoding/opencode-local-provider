@@ -2,7 +2,7 @@
 
 > CuratedCoding's repair of [thedonmon/opencode-local-provider](https://github.com/thedonmon/opencode-local-provider), based on version 0.3.1 of `@0xdon0/opencode-local-provider` and originally forked from [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider). Install only one variant at a time.
 
-**Current CuratedCoding release** · [v0.3.1-curated.2](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.2) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
+**Current CuratedCoding release** · [v0.3.1-curated.3](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.3) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
 
 ## What CuratedCoding corrected
 
@@ -14,7 +14,7 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 - **Saved targets and credentials.** Handle integration lookup failures and individual credential failures as temporary unavailability. Known unavailable targets retain their identity and skip probing until their credentials are verified. Resolve credentials independently and concurrently. Duplicate saved targets respect the newest connection, and a known unresolved connection blocks fallback to another connection or implicit endpoint. Authoritative changes invalidate the old inventory.
 - **Failed catalog publication.** Preserve the last successfully published model set and retry a failed OpenCode provider reload even if the next discovery result is identical. Restore the previous staged state after failure and replay the current candidate at the next refresh.
 - **Refresh lifecycle.** Retain existing refresh coalescing, keep model ordering stable to avoid unnecessary reloads, and prevent an in-flight discovery from initiating publication after plugin teardown. Configured-target failure and expiry warnings are emitted on state transitions, while unavailable implicit defaults stay quiet.
-- **Cold-start discovery (unreleased).** Register the saved-target integration before the initial model probe so already-resolvable saved connections are included in the first catalog. An isolated OpenCode host test reduced saved-target discovery from roughly 63 seconds to about two seconds, with the explicit-target control still discovering its model on the first request.
+- **Cold-start discovery.** Register the saved-target integration before the initial model probe so already-resolvable saved connections are included in the first catalog. An isolated OpenCode host test reduced saved-target discovery from roughly 63 seconds to about two seconds, with the explicit-target control still discovering its model on the first request.
 
 ### Backend and inventory corrections
 
@@ -24,8 +24,6 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 - **llama-swap.** Treat a failed or malformed `/running` response as unavailable status, retaining the existing loaded-only catalog within the freshness window. All-model discovery continues from the authoritative listing, with runtime queries restricted to models confirmed running. Preserve reported tool and vision capabilities even when runtime context is unavailable.
 - **llama.cpp.** Use the tool-calling and vision capabilities reported by `/props`, including explicit false values, and retain them when context must be obtained from slots.
 - **Generic OpenAI-compatible servers.** Use declared model types, modalities and capabilities to filter embedding-only and other explicitly non-chat models. Preserve valid text-chat models with additional capabilities and models with unknown metadata. Recognize tool and vision capability evidence in arrays, maps, supported parameters and input modalities.
-
-### Additional unreleased compatibility improvements
 
 - **vLLM.** Detect Python and Rust vLLM frontends by model ownership, including behind a proxy that changes the HTTP `Server` header. Handle empty inventories for explicitly configured targets, nullable context metadata and reported non-chat models. Use explicit capability metadata when available and preserve existing fallbacks for cards without it.
 - **Exo.** Recover detection of an empty model listing when the server reports the distinctive Exo cluster-state structure. Distinguish an authoritative empty state from a malformed response and respect runner readiness and reported vision capabilities.
@@ -40,7 +38,7 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 ### Installation and verification
 
 - Publish a versioned, compiled GitHub package installable through OpenCode's standard `plugin add` command, with a downloadable npm archive, pinned direct dependencies, and documented upgrade, uninstall and rollback steps.
-- Expand regression coverage to 92 passing unit tests. Typechecking and bundle compilation pass. Isolated OpenCode 2.6.4 tests verified the exact GitHub installation command, synthetic model discovery and authentication, healthy and delayed session resume, and model overrides.
+- Expand regression coverage to 126 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
 
 Inventory retention is scoped to the running v2 plugin instance. A fresh startup still requires successful discovery, and the synthetic validation exercises provider behavior without running real models.
 
@@ -83,19 +81,19 @@ https://github.com/user-attachments/assets/8693fd22-c311-4cb4-913b-93d5a531b23c
 On OpenCode v2, install the pinned release directly from GitHub:
 
 ```sh
-opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.2
+opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3
 ```
 
-If switching from an existing local-provider build, replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.2` in your global OpenCode configuration instead. Preserve the plugin's existing options and model overrides. Install while affected OpenCode sessions are idle.
+If switching from an existing local-provider build, replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` in your global OpenCode configuration instead. Preserve the plugin's existing options and model overrides. Install while affected OpenCode sessions are idle.
 
 ### Installing from the release archive
 
-The compiled npm package is also available from [release v0.3.1-curated.2](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.2). This method requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
+The compiled npm package is also available from [release v0.3.1-curated.3](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.3). This method requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
 
 ```sh
 cd ~
-npm install --prefix ./.opencode-local-provider/0.3.1-curated.2 --omit=dev https://github.com/CuratedCoding/opencode-local-provider/releases/download/v0.3.1-curated.2/curatedcoding-opencode-local-provider-0.3.1-curated.2.tgz
-npm root --prefix ./.opencode-local-provider/0.3.1-curated.2
+npm install --prefix ./.opencode-local-provider/0.3.1-curated.3 --omit=dev https://github.com/CuratedCoding/opencode-local-provider/releases/download/v0.3.1-curated.3/curatedcoding-opencode-local-provider-0.3.1-curated.3.tgz
+npm root --prefix ./.opencode-local-provider/0.3.1-curated.3
 ```
 
 Append `/@curatedcoding/opencode-local-provider` to the absolute path printed by the last command. In your OpenCode v2 global configuration, change the `package` value in your existing local-provider plugin entry to that absolute directory. For a new installation, add the directory to the `plugins` array as a package object. Keep any existing `options` and model overrides. On Windows, use forward slashes or escaped backslashes in JSON paths. Install while affected OpenCode sessions are idle.
@@ -111,7 +109,7 @@ Before uninstalling, select a different model in any project that uses `local/<t
 Remove the exact package entry from global configuration with:
 
 ```bash
-opencode plugin remove github:CuratedCoding/opencode-local-provider#v0.3.1-curated.2
+opencode plugin remove github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3
 ```
 
 Use the exact configured package specifier, including its version, Git reference or local directory if applicable. For the upstream package, this may be `@0xdon0/opencode-local-provider@0.3.1`. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
@@ -130,7 +128,7 @@ After removing or switching away from this release in all OpenCode configuration
 
 ```sh
 cd ~
-npm uninstall --prefix ./.opencode-local-provider/0.3.1-curated.2 @curatedcoding/opencode-local-provider
+npm uninstall --prefix ./.opencode-local-provider/0.3.1-curated.3 @curatedcoding/opencode-local-provider
 ```
 
 ## Provider Setup
@@ -217,7 +215,7 @@ The same package works with OpenCode v2. Setup differs in a few places:
   {
     "plugins": [
       {
-        "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.2",
+        "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3",
         "options": {
           "includeDefaults": true,
           "targets": {
@@ -289,7 +287,7 @@ v2:
 {
   "plugins": [
     {
-      "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.2",
+      "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3",
       "options": {
         "targets": {
           "swap": {

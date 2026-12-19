@@ -1,0 +1,39 @@
+name: Batch Validation
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun test ./tests/unit
+      - run: bun run typecheck
+      - run: |
+          bun run build:release
+          git diff --exit-code -- dist/index.js
+      - name: Fetch verified OpenCode CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/opencode-binary"
+          curl -fsSL https://github.com/anomalyco/opencode/releases/download/v2.6.5/opencode-linux-x64.tar.gz -o "$RUNNER_TEMP/opencode-binary/opencode.tar.gz"
+          echo "cf5c94301005eb2691aa526a1fb5f2295ad87cea960b8c10af1efa3e0857c668  $RUNNER_TEMP/opencode-binary/opencode.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/opencode-binary/opencode.tar.gz" -C "$RUNNER_TEMP/opencode-binary" opencode
+      - name: Install the exact GitHub commit
+        run: |
+          python3 tests/compatibility/opencode_saved_start.py install \
+            "$RUNNER_TEMP/opencode-binary/opencode" \
+            "github:$GITHUB_REPOSITORY#$GITHUB_SHA" "$RUNNER_TEMP/plugin-profile"
+      - name: Validate saved-connection cold start with synthetic endpoints
+        run: |
+          sudo unshare --net --pid --fork --mount-proc sh -c 'ip link set lo up && exec python3 "$@"' sh \
+            "$GITHUB_WORKSPACE/tests/compatibility/opencode_saved_start.py" verify \
+            "$RUNNER_TEMP/opencode-binary/opencode" \
+            "github:$GITHUB_REPOSITORY#$GITHUB_SHA" "$RUNNER_TEMP/plugin-profile"
