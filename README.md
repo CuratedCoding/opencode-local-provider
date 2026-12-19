@@ -2,6 +2,47 @@
 
 > CuratedCoding's repair of [thedonmon/opencode-local-provider](https://github.com/thedonmon/opencode-local-provider), based on version 0.3.1 of `@0xdon0/opencode-local-provider` and originally forked from [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider). Install only one variant at a time.
 
+**Current CuratedCoding release** · [v0.3.1-curated.2](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.2) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
+
+## What CuratedCoding corrected
+
+The repairs are based on the [immediate fork's 0.3.1 release](https://github.com/thedonmon/opencode-local-provider/tree/dbf040a571fc89d37ca29e92c78f38a59fda7017). They preserve the original model IDs, target routing and existing OpenCode v1 and v2 plugin interfaces.
+
+### Model discovery and OpenCode v2 reliability
+
+- **Transient network failures.** Retain each target's last successful model inventory in memory within a five-minute freshness window, evaluated on refresh. A successful empty inventory, target removal or change of route or credential identity invalidates the relevant retained models. Recovery publishes the current inventory at the next successful refresh.
+- **Saved targets and credentials.** Handle integration lookup failures and individual credential failures as temporary unavailability. Known unavailable targets retain their identity and skip probing until their credentials are verified. Resolve credentials independently and concurrently. Duplicate saved targets respect the newest connection, and a known unresolved connection blocks fallback to another connection or implicit endpoint. Authoritative changes invalidate the old inventory.
+- **Failed catalog publication.** Preserve the last successfully published model set and retry a failed OpenCode provider reload even if the next discovery result is identical. Restore the previous staged state after failure and replay the current candidate at the next refresh.
+- **Refresh lifecycle.** Retain existing refresh coalescing, keep model ordering stable to avoid unnecessary reloads, and prevent an in-flight discovery from initiating publication after plugin teardown. Configured-target failure and expiry warnings are emitted on state transitions, while unavailable implicit defaults stay quiet.
+
+### Backend and inventory corrections
+
+- **Explicit backend selection.** Use the configured backend's detector first. Automatic discovery remains available for unnamed backends and built-in defaults, and mismatches produce diagnostics.
+- **LM Studio and oMLX.** Support listing downloaded or unloaded LLM and VLM inventory when `includeUnloaded` is enabled. Keep the default loaded-only behavior. Validate records individually, preserve valid models alongside malformed entries, and distinguish an entirely malformed response from an authoritative empty inventory.
+- **Ollama.** Support downloaded models through `/api/tags` while using `/api/ps` for measured loaded-model context. Fetch optional metadata once per model with a four-request concurrency limit, tolerate individual metadata failures and malformed records, and retain loaded-only behavior by default. Inventory requests are metadata-only.
+- **llama-swap.** Treat a failed or malformed `/running` response as unavailable status, retaining the existing loaded-only catalog within the freshness window. All-model discovery continues from the authoritative listing, with runtime queries restricted to models confirmed running. Preserve reported tool and vision capabilities even when runtime context is unavailable.
+- **llama.cpp.** Use the tool-calling and vision capabilities reported by `/props`, including explicit false values, and retain them when context must be obtained from slots.
+- **Generic OpenAI-compatible servers.** Use declared model types, modalities and capabilities to filter embedding-only and other explicitly non-chat models. Preserve valid text-chat models with additional capabilities and models with unknown metadata. Recognize tool and vision capability evidence in arrays, maps, supported parameters and input modalities.
+
+### Credential isolation and capability caching
+
+- **Scope shared API keys.** In both OpenCode v1 and v2, a provider-wide key applies to explicitly configured targets only. Implicit default endpoints are skipped while a shared key is configured. Individual target keys remain supported.
+- **Accurate capability memory.** Explicitly reported context and boolean capabilities take precedence over remembered values. Partial observations update only the fields they actually report, and malformed cache entries are ignored while valid legacy entries remain usable.
+- **Isolate authenticated targets.** llama-swap capability memory for keyed targets is confined to the plugin instance and scoped by target, URL and credential. Removing a target or changing its URL or effective key prunes its former capability memory. Anonymous llama-swap targets retain their existing persistent cache.
+- **Cache resilience.** Use unique temporary files and atomic renames for v1 cache writes. In v2, discovery and publication continue through missing, malformed or unavailable cache storage and failed writes.
+
+### Installation and verification
+
+- Publish a versioned, compiled GitHub package installable through OpenCode's standard `plugin add` command, with a downloadable npm archive, pinned direct dependencies, and documented upgrade, uninstall and rollback steps.
+- Expand regression coverage to 92 passing unit tests. Typechecking and bundle compilation pass. Isolated OpenCode 2.6.4 tests verified the exact GitHub installation command, synthetic model discovery and authentication, healthy and delayed session resume, and model overrides.
+
+Inventory retention is scoped to the running v2 plugin instance. A fresh startup still requires successful discovery, and the synthetic validation exercises provider behavior without running real models.
+
+## Functionality inherited from the upstream projects
+
+- [Original project, v0.1.8](https://github.com/goniz/opencode-local-provider/tree/feb690b208c6a567fcb2adcc9e04dc81c9430aab) provided the single `local` provider, multiple named targets, automatic detection of eight local backends, loaded-model discovery and target-specific routing.
+- [Immediate fork, v0.3.1](https://github.com/thedonmon/opencode-local-provider/tree/dbf040a571fc89d37ca29e92c78f38a59fda7017) added per-target API keys and environment references, the `/connect` custom-target flow, generic OpenAI-compatible discovery, the option to list all llama-swap models, remembered context sizes, model overrides, OpenCode v2 support and the fix for a stale local-provider credential after upgrading to v2.
+
 OpenCode plugin that adds a single `local` provider with runtime model detection for local OpenAI-compatible servers.
 
 It currently supports the following local backends:
