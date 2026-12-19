@@ -1,6 +1,6 @@
 {
   "name": "@curatedcoding/opencode-local-provider",
-  "version": "0.3.1-curated.1",
+  "version": "0.3.1-curated.2",
   "type": "module",
   "license": "MIT",
   "description": "OpenCode plugin that adds a 'local' provider with auto-detection for Ollama, LMStudio, llama.cpp, vLLM, Exo, llama-swap, oMLX, MLX-VLM, and other OpenAI-compatible servers, with optional per-server API keys",
@@ -35,11 +35,11 @@
     "local"
   ],
   "scripts": {
-    "build": "bun build src/index.ts --outdir=dist --target=bun --format=esm --packages=external",
+    "build:release": "bun build src/index.ts --outdir=dist --target=bun --format=esm --packages=external",
     "test": "bun test ./tests",
     "test:providers": "bun ./tests/providers.ts",
     "typecheck": "bun tsc --noEmit",
-    "prepublishOnly": "bun run build"
+    "prepublishOnly": "bun run build:release"
   },
   "devDependencies": {
     "@opencode/plugin": "2.0.27",
