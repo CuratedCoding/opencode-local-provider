@@ -341,7 +341,12 @@ export const LocalProviderPluginV2 = {
             warned.delete(entry.id)
           }
           try {
-            const found = await probe(entry.target.url, entry.target.kind, { ...entry.target, apiKey })
+            const found = await probe(
+              entry.target.url,
+              entry.target.kind,
+              { ...entry.target, apiKey },
+              { auto: entry.source === "default" },
+            )
             // Observe success when it happened, not when the cycle started.
             const observedAt = Date.now()
             const remembered = rememberModels(cache, entry.target.url, found.models)

@@ -36,6 +36,9 @@ async function probeModels(
 ) {
   const list = getProviderTargets(provider)
   if (!Object.keys(list).length) return {}
+  // Built-in defaults share ports and rely on auto discovery plus the
+  // expected-kind filter; user targets ask their named detector directly.
+  const configured = getConfiguredTargets(provider)
   const sharedKey = getProviderApiKey(provider)
   const cache = await loadModelCache()
   let cacheChanged = false
@@ -43,7 +46,7 @@ async function probeModels(
   const all = await Promise.all(
     Object.entries(list).map(async ([id, item]) => {
       try {
-        const found = await probe(item.url, item.kind, { ...item, apiKey: item.apiKey || sharedKey })
+        const found = await probe(item.url, item.kind, { ...item, apiKey: item.apiKey || sharedKey }, { auto: !configured[id] })
         const remembered = rememberModels(cache, item.url, found.models)
         cacheChanged ||= remembered.changed
         // OpenAI-compatible SDKs already send the provider-wide key, so only a

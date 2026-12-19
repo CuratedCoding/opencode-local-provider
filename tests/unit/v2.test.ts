@@ -426,6 +426,7 @@ function publishedModels(host: { transforms: Array<(editor: unknown) => void> })
 const ALPHA = "http://audit-alpha.invalid:8100"
 const PAIR = "http://audit-pair.invalid:8101"
 const STUDIO = "http://audit-studio.invalid:8102"
+const SWAP = "http://audit-swap.invalid:8103"
 
 describe("v2 catalog lifecycle (audit regressions)", () => {
   // Defect 1: a failed probe is not the same as an empty listing or a
@@ -687,6 +688,47 @@ describe("v2 catalog lifecycle (audit regressions)", () => {
 
     expect(bothStarted).toBe(true)
     expect(host.reloadCalls).toBe(0)
+    host.cleanup()
+  })
+
+  // A transient llama-swap /running failure must not clear a healthy catalog.
+  // The loaded-only probe propagates the failure and the V2 inventory stands.
+  test("audit: a transient llama-swap running failure keeps the retained catalog", async () => {
+    const timers = installFakeTimers()
+    const calls: string[] = []
+    let runningHealthy = true
+    globalThis.fetch = mock(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      if (url === `${SWAP}/v1/models`) {
+        return Response.json({ data: [{ id: "loaded", owned_by: "llama-swap", context_length: 2048 }] })
+      }
+      if (url === `${SWAP}/running`) {
+        return runningHealthy
+          ? Response.json({ running: [{ model: "loaded", state: "ready" }] })
+          : new Response(null, { status: 503 })
+      }
+      if (url === `${SWAP}/upstream/loaded/props`) {
+        return Response.json({ default_generation_settings: { n_ctx: 4096 } })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    const host = await startHost({
+      includeDefaults: false,
+      targets: { swap: { url: SWAP, kind: "llamaswap" } },
+    })
+    expect(publishedModels(host)).toEqual(["swap/loaded"])
+    expect(host.displayed).toEqual(["swap/loaded"])
+    const upstreamCalls = calls.filter((url) => url.includes("/upstream/")).length
+
+    runningHealthy = false
+    await triggerRefresh(timers.timers)
+
+    expect(publishedModels(host)).toEqual(["swap/loaded"])
+    expect(host.displayed).toEqual(["swap/loaded"])
+    expect(host.reloadCalls).toBe(0)
+    expect(calls.filter((url) => url.includes("/upstream/")).length).toBe(upstreamCalls)
     host.cleanup()
   })
 
