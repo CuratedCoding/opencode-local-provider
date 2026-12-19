@@ -1,8 +1,8 @@
 import { z } from "zod"
-import type { LocalModel, LocalTarget } from "../types"
+import type { CapabilityEvidence, LocalModel, LocalTarget } from "../types"
 import type { ProviderImpl } from "./shared"
 import { runtimeInfo } from "./llamacpp"
-import { isChatModel, listModels, modelFromListing } from "./openai"
+import { capabilityEvidence, isChatModel, listModels, modelFromListing } from "./openai"
 
 const RunningResponseSchema = z.object({
   running: z
@@ -50,6 +50,10 @@ async function detect(url: string, headers?: Record<string, string>) {
   }
 }
 
+function withEvidence(model: LocalModel, evidence: CapabilityEvidence): LocalModel {
+  return evidence.toolcall !== undefined || evidence.vision !== undefined ? { ...model, reported: evidence } : model
+}
+
 async function probe(url: string, headers?: Record<string, string>, target?: LocalTarget): Promise<LocalModel[]> {
   const listed = (await listModels(url, headers)).filter(isChatModel)
   // A successful /running response is authoritative, including an empty list.
@@ -68,19 +72,28 @@ async function probe(url: string, headers?: Record<string, string>, target?: Loc
 
   return Promise.all(
     models.map(async (item) => {
-      const model = modelFromListing(item)
+      const evidence = capabilityEvidence(item)
+      const model = withEvidence(modelFromListing(item), evidence)
       // Querying /upstream makes llama-swap load the model, so only models
       // confirmed running are asked directly. The rest keep listing metadata,
       // and no upstream call is made when running status is unavailable.
       if (!loadedModels?.has(item.id)) return model
       const running = await runtimeInfo(`${url}/upstream/${item.id}`, headers)
-      if (!running.context) return model
+      const context = running.context && running.context > 0 ? running.context : undefined
+      if (!context && running.toolcall === undefined && running.vision === undefined) return model
+      const reported: CapabilityEvidence = {
+        ...evidence,
+        ...(running.toolcall !== undefined ? { toolcall: running.toolcall } : {}),
+        ...(running.vision !== undefined ? { vision: running.vision } : {}),
+      }
       return {
         ...model,
-        context: running.context,
+        context: context ?? model.context,
         toolcall: running.toolcall ?? model.toolcall,
         vision: running.vision ?? model.vision,
         live: true,
+        ...(context === undefined ? { liveContext: false } : {}),
+        ...(reported.toolcall !== undefined || reported.vision !== undefined ? { reported } : {}),
       }
     }),
   )

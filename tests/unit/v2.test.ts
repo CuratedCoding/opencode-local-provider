@@ -317,16 +317,28 @@ function recordingEditor(host: { added: Added[] }) {
   }
 }
 
+type HostSeed = { cache?: unknown; failCacheRead?: boolean; failCacheWrite?: boolean }
+
 // A minimal v2 host whose every I/O decision is controllable by the test.
 // `broken` makes individual `connection.resolve` calls reject;
 // `integrationDown` makes the whole saved-target lookup reject. Both are
 // failures that carry no information about whether a target still exists.
-async function startHost(options: Record<string, unknown>, credentials: unknown[] = [], brokenAtStart: string[] = []) {
+async function startHost(
+  options: Record<string, unknown>,
+  credentials: unknown[] = [],
+  brokenAtStart: string[] = [],
+  seed: HostSeed = {},
+) {
+  const store = new Map<string, unknown>()
+  if ("cache" in seed) store.set("models", seed.cache)
   const host = {
     options,
     savedConnections: credentials.map((value, index) => ({ id: String(index), credential: value })) as SavedConnection[],
     integrationDown: false,
     broken: new Set<string>(brokenAtStart),
+    failCacheRead: seed.failCacheRead === true,
+    failCacheWrite: seed.failCacheWrite === true,
+    store,
     transforms: [] as Array<(editor: unknown) => void>,
     added: [] as Added[],
     reloadCalls: 0,
@@ -337,12 +349,17 @@ async function startHost(options: Record<string, unknown>, credentials: unknown[
     displayed: [] as string[],
     cleanup: () => {},
   }
-  const store = new Map<string, unknown>()
   const ctx = {
     options,
     storage: {
-      get: async (key: string) => store.get(key),
-      set: async (key: string, value: unknown) => void store.set(key, value),
+      get: async (key: string) => {
+        if (host.failCacheRead) throw new Error("cache read unavailable")
+        return store.get(key)
+      },
+      set: async (key: string, value: unknown) => {
+        if (host.failCacheWrite) throw new Error("cache write unavailable")
+        store.set(key, value)
+      },
     },
     provider: {
       transform: async (fn: (editor: unknown) => void) => {
@@ -404,23 +421,36 @@ async function startHost(options: Record<string, unknown>, credentials: unknown[
 
 // Replaying the registered provider transform is what the host does after a
 // successful reload, so it reads the models the plugin would publish now.
-function publishedModels(host: { transforms: Array<(editor: unknown) => void> }) {
+type PublishedModel = {
+  id: string
+  limit?: { context?: number }
+  capabilities?: { tools?: boolean; input?: string[] }
+  settings?: Record<string, unknown>
+}
+
+function publishedCatalog(host: { transforms: Array<(editor: unknown) => void> }) {
   const transform = host.transforms[0]
   if (!transform) throw new Error("plugin did not register a provider transform")
-  let models: Array<{ id: string }> = []
+  let models: PublishedModel[] = []
   transform({
     get: () => undefined,
-    add: (input: { models?: Array<{ id: string }> }) => {
+    add: (input: { models?: PublishedModel[] }) => {
       models = input.models ?? []
     },
     update: () => {},
     models: {
-      set: (_id: string, value: Array<{ id: string }>) => {
+      set: (_id: string, value: PublishedModel[]) => {
         models = value
       },
     },
   })
-  return models.map((model) => model.id).sort()
+  return models
+}
+
+function publishedModels(host: { transforms: Array<(editor: unknown) => void> }) {
+  return publishedCatalog(host)
+    .map((model) => model.id)
+    .sort()
 }
 
 const ALPHA = "http://audit-alpha.invalid:8100"
@@ -889,6 +919,220 @@ describe("v2 catalog lifecycle (audit regressions)", () => {
 
     await triggerRefresh(timers.timers)
     expect(host.reloadCalls).toBe(2)
+    host.cleanup()
+  })
+
+  // A provider-wide key must never reach implicit defaults. With the key
+  // configured, only explicit targets are planned, probed and published.
+  test("audit: a provider-wide key skips implicit defaults and only reaches explicit targets", async () => {
+    const timers = installFakeTimers()
+    const warnings = captureWarnings()
+    const calls: string[] = []
+    globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      if (new Headers(init?.headers).get("Authorization") !== "Bearer dummy-shared-key") {
+        return new Response(null, { status: 401 })
+      }
+      if (url === `${ALPHA}/v1/models`) {
+        return Response.json({ data: [{ id: "model-a", object: "model" }] })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    const host = await startHost({
+      includeDefaults: true,
+      apiKey: "dummy-shared-key",
+      targets: { alpha: { url: ALPHA, kind: "openai" } },
+    })
+
+    expect(host.added[0]!.models.map((model) => model.id)).toEqual(["alpha/model-a"])
+    expect(host.added[0]!.models.every((model) => model.settings?.apiKey === "dummy-shared-key")).toBe(true)
+    expect(calls.every((url) => url.startsWith(ALPHA))).toBe(true)
+    expect(warnings.some((message) => message.includes("built-in default targets are skipped"))).toBe(true)
+
+    const serverCalls = calls.length
+    // Refresh still plans only the explicit target.
+    globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      calls.push(url)
+      if (new Headers(init?.headers).get("Authorization") !== "Bearer dummy-shared-key") {
+        return new Response(null, { status: 401 })
+      }
+      if (url === `${ALPHA}/v1/models`) {
+        return Response.json({ data: [{ id: "model-a", object: "model" }, { id: "model-b", object: "model" }] })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    await triggerRefresh(timers.timers)
+    expect(publishedModels(host)).toEqual(["alpha/model-a", "alpha/model-b"])
+    expect(calls.slice(serverCalls).every((url) => url.startsWith(ALPHA))).toBe(true)
+    host.cleanup()
+  })
+
+  test("audit: capability cache read failures do not block setup or refresh", async () => {
+    const timers = installFakeTimers()
+    const warnings = captureWarnings()
+    const server = catalogServer(ALPHA, ["model-a"])
+    globalThis.fetch = server.fetch
+    const host = await startHost(
+      { includeDefaults: false, targets: { alpha: { url: ALPHA, kind: "openai" } } },
+      [],
+      [],
+      { failCacheRead: true },
+    )
+    expect(publishedModels(host)).toEqual(["alpha/model-a"])
+
+    server.setModels(["model-a", "model-b"])
+    await triggerRefresh(timers.timers)
+    expect(publishedModels(host)).toEqual(["alpha/model-a", "alpha/model-b"])
+    expect(warnings.some((message) => message.includes("cache read failed"))).toBe(true)
+    host.cleanup()
+  })
+
+  test("audit: capability cache write failures still publish and recover", async () => {
+    const timers = installFakeTimers()
+    const warnings = captureWarnings()
+    globalThis.fetch = mock(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url === `${SWAP}/v1/models`) {
+        return Response.json({
+          data: [{ id: "loaded", owned_by: "llama-swap", context_length: 2048 }],
+        })
+      }
+      if (url === `${SWAP}/running`) {
+        return Response.json({ running: [{ model: "loaded", state: "ready" }] })
+      }
+      if (url === `${SWAP}/upstream/loaded/props`) {
+        return Response.json({ default_generation_settings: { n_ctx: 4096 } })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    const host = await startHost(
+      { includeDefaults: false, targets: { swap: { url: SWAP, kind: "llamaswap" } } },
+      [],
+      [],
+      { failCacheWrite: true },
+    )
+    expect(publishedModels(host)).toEqual(["swap/loaded"])
+    expect(host.store.has("models")).toBe(false)
+    expect(warnings.some((message) => message.includes("cache write failed"))).toBe(true)
+
+    host.failCacheWrite = false
+    await triggerRefresh(timers.timers)
+    const cache = host.store.get("models") as Record<string, Record<string, { context: number }>> | undefined
+    expect(cache?.[`${SWAP}/v1`]?.loaded?.context).toBe(4096)
+    host.cleanup()
+  })
+
+  test("audit: an invalid cache shape is ignored and authoritative removal still publishes", async () => {
+    const timers = installFakeTimers()
+    const warnings = captureWarnings()
+    const server = catalogServer(ALPHA, ["model-a"])
+    globalThis.fetch = server.fetch
+    const host = await startHost(
+      { includeDefaults: false, targets: { alpha: { url: ALPHA, kind: "openai" } } },
+      [],
+      [],
+      { cache: [] },
+    )
+    expect(publishedModels(host)).toEqual(["alpha/model-a"])
+    expect(warnings.some((message) => message.includes("invalid shape"))).toBe(true)
+
+    host.failCacheRead = true
+    server.setModels([])
+    await triggerRefresh(timers.timers)
+    expect(publishedModels(host)).toEqual([])
+    expect(host.displayed).toEqual([])
+    host.cleanup()
+  })
+
+  // Authenticated llama-swap targets keep capability observations in the
+  // plugin instance, never in storage, and a key change starts clean.
+  test("audit: keyed llama-swap capability memory is instance-local and resets on key change", async () => {
+    const timers = installFakeTimers()
+    let running = true
+    globalThis.fetch = mock(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url === `${SWAP}/v1/models`) {
+        return Response.json({
+          data: [{ id: "loaded", owned_by: "llama-swap", context_length: 2048 }],
+        })
+      }
+      if (url === `${SWAP}/running`) {
+        return Response.json({ running: running ? [{ model: "loaded", state: "ready" }] : [] })
+      }
+      if (url === `${SWAP}/upstream/loaded/props`) {
+        return Response.json({
+          default_generation_settings: { n_ctx: 4096 },
+          modalities: { vision: true },
+          chat_template_caps: { supports_tools: true },
+        })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    const host = await startHost({
+      includeDefaults: false,
+      targets: { swap: { url: SWAP, kind: "llamaswap", apiKey: "key-1", includeUnloaded: true } },
+    })
+    expect(publishedModels(host)).toEqual(["swap/loaded"])
+    expect(host.store.has("models")).toBe(false)
+
+    running = false
+    await triggerRefresh(timers.timers)
+    let model = publishedCatalog(host)[0]!
+    // The listing's advertised context wins when present; capability warmth
+    // is what this memory preserves.
+    expect(model.limit?.context).toBe(2048)
+    expect(model.capabilities?.tools).toBe(true)
+    expect(model.capabilities?.input).toContain("image")
+    expect(host.store.has("models")).toBe(false)
+
+    ;(host.options.targets as Record<string, Record<string, unknown>>).swap!.apiKey = "key-2"
+    await triggerRefresh(timers.timers)
+    model = publishedCatalog(host)[0]!
+    expect(model.limit?.context).toBe(2048)
+    expect(model.capabilities?.tools).toBe(false)
+    expect(model.capabilities?.input).not.toContain("image")
+    expect(host.store.has("models")).toBe(false)
+    host.cleanup()
+  })
+
+  // A llama-swap observation at one URL must not be applied when auto
+  // detection later selects a different backend at the same URL.
+  test("audit: llama-swap capability memory is not applied to a different backend", async () => {
+    const timers = installFakeTimers()
+    let swap = true
+    globalThis.fetch = mock(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      if (url === `${ALPHA}/v1/models`) {
+        return swap
+          ? Response.json({ data: [{ id: "m", owned_by: "llama-swap" }] })
+          : Response.json({ data: [{ id: "m", object: "model", owned_by: "someone", context_length: 2048 }] })
+      }
+      if (url === `${ALPHA}/running` && swap) {
+        return Response.json({ running: [{ model: "m", state: "ready" }] })
+      }
+      if (url === `${ALPHA}/upstream/m/props` && swap) {
+        return Response.json({ default_generation_settings: { n_ctx: 4096 }, modalities: { vision: true } })
+      }
+      return new Response(null, { status: 404 })
+    }) as unknown as typeof fetch
+
+    const host = await startHost({ includeDefaults: false, targets: { auto: { url: ALPHA } } })
+    expect(publishedModels(host)).toEqual(["auto/m"])
+    expect(publishedCatalog(host)[0]!.limit?.context).toBe(4096)
+    expect(host.store.has("models")).toBe(true)
+
+    swap = false
+    await triggerRefresh(timers.timers)
+    const model = publishedCatalog(host)[0]!
+    expect(model.id).toBe("auto/m")
+    expect(model.limit?.context).toBe(2048)
+    expect(model.capabilities?.input).not.toContain("image")
     host.cleanup()
   })
 })

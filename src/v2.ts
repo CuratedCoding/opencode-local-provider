@@ -11,7 +11,7 @@ import {
   V2_OPENAI_COMPATIBLE_PACKAGE,
 } from "./constants"
 import { getConfiguredTargets, getProviderApiKey, getProviderTargets, resolveEnv } from "./config"
-import { rememberModels, type ModelCache } from "./cache"
+import { capabilityMemoryCache, capabilityMemoryKey, pruneCapabilityMemory, rememberModels, type ModelCache } from "./cache"
 import { buildModels } from "./models"
 import { probe } from "./probe"
 import { KINDS, type LocalTarget } from "./types"
@@ -152,6 +152,9 @@ export const LocalProviderPluginV2 = {
     // restart starts empty, which also keeps credentials out of storage.
     const inventory = new Map<string, InventoryEntry>()
     const warned = new Map<string, WarningReason>()
+    // Capability memory for authenticated llama-swap targets. Setup-local,
+    // never persisted or logged; keyed by target identity and exact key.
+    const capabilityMemory = new Map<string, ModelCache>()
     // Remember every known connection, including an older connection hidden
     // by a newer target with the same name. If that newer connection is
     // removed, the older one may still be temporarily unavailable.
@@ -267,6 +270,40 @@ export const LocalProviderPluginV2 = {
       warnOnce(entry, "expired", `Target "${entry.id}" has not responded for ${INVENTORY_TTL / 60_000} minutes; its models were removed`)
     }
 
+    // Capability cache I/O is optional. A storage fault must not prevent
+    // discovery, expiry or authoritative removal; fall back to an empty cache
+    // and keep publishing. The cache never contains credentials.
+    const cacheWarnings = new Set<string>()
+    function warnCache(reason: string, message: string) {
+      if (cacheWarnings.has(reason)) return
+      cacheWarnings.add(reason)
+      warn(message)
+    }
+
+    async function readCapabilityCache(): Promise<ModelCache> {
+      let value: unknown
+      try {
+        value = await ctx.storage.get(CACHE_KEY)
+      } catch (e) {
+        warnCache("read", `Capability cache read failed (${errorMessage(e)}); continuing without it`)
+        return {}
+      }
+      if (value === undefined || value === null) return {}
+      if (typeof value !== "object" || Array.isArray(value)) {
+        warnCache("shape", "Capability cache has an invalid shape; ignoring it")
+        return {}
+      }
+      return value as ModelCache
+    }
+
+    async function writeCapabilityCache(cache: ModelCache) {
+      try {
+        await ctx.storage.set(CACHE_KEY, cache)
+      } catch (e) {
+        warnCache("write", `Capability cache write failed (${errorMessage(e)}); models were still discovered`)
+      }
+    }
+
     async function probeAll(): Promise<Models> {
       const saved = await resolveSavedTargets()
       const sharedKey = getProviderApiKey({ options: ctx.options })
@@ -296,7 +333,7 @@ export const LocalProviderPluginV2 = {
         }
       })
 
-      const cache = ((await ctx.storage.get(CACHE_KEY)) ?? {}) as ModelCache
+      const cache = await readCapabilityCache()
 
       // Probe every target concurrently, like the original implementation.
       // Each task returns its own models, so the catalog follows the plan's
@@ -304,7 +341,9 @@ export const LocalProviderPluginV2 = {
       const results = await Promise.all(
         plan.map(async (entry) => {
           const previous = inventory.get(entry.id)
-          const apiKey = resolveEnv(entry.target.apiKey || sharedKey)
+          // Defensive scoping: a provider-wide key is never applied to an
+          // implicit built-in target, even if a future planner includes one.
+          const apiKey = resolveEnv(entry.target.apiKey || (entry.source === "default" ? "" : sharedKey))
           const identity = identityOf(entry.target, apiKey)
 
           if (!entry.probe) {
@@ -349,8 +388,26 @@ export const LocalProviderPluginV2 = {
             )
             // Observe success when it happened, not when the cycle started.
             const observedAt = Date.now()
-            const remembered = rememberModels(cache, entry.target.url, found.models)
-            const models = buildModels(entry.id, entry.target.url, remembered.models, apiKey)
+            let catalogModels = found.models
+            let cacheChanged = false
+            // Capability memory exists only for llama-swap. Anonymous targets
+            // use the optional storage cache; authenticated ones stay in this
+            // setup so another target with the same URL cannot inherit them.
+            if (found.kind === "llamaswap") {
+              if (apiKey) {
+                const memoryKey = capabilityMemoryKey(entry.id, entry.target.url, apiKey)
+                catalogModels = rememberModels(
+                  capabilityMemoryCache(capabilityMemory, memoryKey),
+                  entry.target.url,
+                  found.models,
+                ).models
+              } else {
+                const remembered = rememberModels(cache, entry.target.url, found.models)
+                cacheChanged = remembered.changed
+                catalogModels = remembered.models
+              }
+            }
+            const models = buildModels(entry.id, entry.target.url, catalogModels, apiKey)
             inventory.set(entry.id, {
               identity,
               models,
@@ -358,7 +415,7 @@ export const LocalProviderPluginV2 = {
               ...(entry.connectionID ? { connectionID: entry.connectionID } : {}),
             })
             warned.delete(entry.id)
-            return { models, cacheChanged: remembered.changed }
+            return { models, cacheChanged }
           } catch (e) {
             // Expiry is judged at the failure, not at the start of the cycle.
             const failedAt = Date.now()
@@ -388,14 +445,33 @@ export const LocalProviderPluginV2 = {
         if (!planned.has(id)) inventory.delete(id)
       }
 
+      // A removed or re-keyed target must not leave capability observations
+      // reachable from another target.
+      const activeMemory = new Set(
+        plan.map((entry) =>
+          capabilityMemoryKey(
+            entry.id,
+            entry.target.url,
+            resolveEnv(entry.target.apiKey || (entry.source === "default" ? "" : sharedKey)),
+          ),
+        ),
+      )
+      pruneCapabilityMemory(capabilityMemory, activeMemory)
+
       // rememberModels is synchronous, so concurrent tasks cannot interleave
       // its read/modify/write on the shared cache.
-      if (results.some((result) => result.cacheChanged)) await ctx.storage.set(CACHE_KEY, cache)
+      if (results.some((result) => result.cacheChanged)) await writeCapabilityCache(cache)
       // Model ids are unique per target, so sorting keeps the catalog stable
       // across connection order changes and avoids spurious reloads.
       return results
         .flatMap((result) => result.models)
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    }
+
+    if (getProviderApiKey({ options: ctx.options }) && ctx.options.includeDefaults !== false) {
+      warn(
+        "A provider-wide apiKey is configured, so built-in default targets are skipped; add any default endpoint you use as an explicit target to include it.",
+      )
     }
 
     // Transforms must be synchronous, so they read the last probe result. A
@@ -514,7 +590,7 @@ export const LocalProviderPluginV2 = {
                 {
                   label: "All models the server offers",
                   value: "all",
-                  description: "llama-swap loads them on demand",
+                  description: "llama-swap, LM Studio, Ollama or oMLX; listing does not load a model",
                 },
               ],
             },
