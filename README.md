@@ -84,7 +84,7 @@ On OpenCode v2, install the pinned release directly from GitHub:
 opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3
 ```
 
-If switching from an existing local-provider build, replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` in your global OpenCode configuration instead. Preserve the plugin's existing options and model overrides. Install while affected OpenCode sessions are idle.
+If switching from an existing local-provider build, first follow the [uninstall instructions below](#uninstall-or-switch-versions). To preserve existing plugin options and model overrides, you can instead replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` in your global OpenCode configuration. Install while affected OpenCode sessions are idle.
 
 ### Installing from the release archive
 
@@ -106,13 +106,37 @@ Before uninstalling, select a different model in any project that uses `local/<t
 
 ### OpenCode v2
 
-Remove the exact package entry from global configuration with:
+Find the installed plugin with:
 
 ```bash
-opencode plugin remove github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3
+opencode plugin list
 ```
 
-Use the exact configured package specifier, including its version, Git reference or local directory if applicable. For the upstream package, this may be `@0xdon0/opencode-local-provider@0.3.1`. Alternatively, remove that one entry from the `plugins` array in your configuration. Check project-level configuration for additional entries if the plugin still appears.
+For example, an older installation may appear as follows:
+
+```text
+ID                       VERSION  SOURCE
+opencode-local-provider  0.3.1    @0xdon0/opencode-local-provider@0.3.1
+```
+
+Copy the entire value from the rightmost **SOURCE** column, including any version, Git reference or local directory. This is the configured package specifier. The first two columns show the plugin ID and its resolved version.
+
+Replace `<SOURCE>` with the copied value in this command:
+
+```bash
+opencode plugin remove "<SOURCE>"
+```
+
+Common examples (choose the command that matches your **SOURCE** exactly):
+
+| SOURCE shown in `opencode plugin list` | Removal command |
+| --- | --- |
+| `opencode-local-provider` | `opencode plugin remove "opencode-local-provider"` |
+| `@0xdon0/opencode-local-provider` | `opencode plugin remove "@0xdon0/opencode-local-provider"` |
+| `@0xdon0/opencode-local-provider@0.3.1` | `opencode plugin remove "@0xdon0/opencode-local-provider@0.3.1"` |
+| `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` | `opencode plugin remove "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3"` |
+
+Run `opencode plugin list` again to confirm the old plugin is gone before installing the new build. If the removal command reports that the package is not configured, check the exact entry in the global configuration's `plugins` array. You can also remove that one entry manually. Check project-level configuration for additional entries if the plugin still appears.
 
 If you also want to delete saved server credentials, disconnect the corresponding targets under `/connect` → **Local LLM Servers** before removing the plugin. Remove any unused `providers.local` model overrides and update any `model` settings that reference this provider.
 
