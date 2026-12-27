@@ -2,7 +2,7 @@
 // package.json
 var package_default = {
   name: "@curatedcoding/opencode-local-provider",
-  version: "0.3.1-curated.3",
+  version: "0.3.1-curated.4",
   type: "module",
   license: "MIT",
   description: "OpenCode plugin that adds a 'local' provider with auto-detection for Ollama, LMStudio, llama.cpp, vLLM, Exo, llama-swap, oMLX, MLX-VLM, and other OpenAI-compatible servers, with optional per-server API keys",

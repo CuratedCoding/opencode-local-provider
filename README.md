@@ -2,7 +2,17 @@
 
 > CuratedCoding's repair of [thedonmon/opencode-local-provider](https://github.com/thedonmon/opencode-local-provider), based on version 0.3.1 of `@0xdon0/opencode-local-provider` and originally forked from [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider). Install only one variant at a time.
 
-**Current CuratedCoding release** · [v0.3.1-curated.3](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.3) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
+**Current CuratedCoding release** · [v0.3.1-curated.4](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.4) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
+
+## New in v0.3.1-curated.4 — Automatic reasoning and effort selection
+
+OpenCode v2 now discovers the reasoning controls advertised by connected local inference engines and presents them in its model variant picker. This is a new capability introduced by the CuratedCoding fork, extending the original project's and immediate fork's model discovery.
+
+- Select the exact effort levels a server advertises, including unusual names such as `max`, `xhigh` or `extra-high`, and supported thinking toggles.
+- Use the model engine's default reasoning behavior when no variant is selected.
+- Preserve explicit per-model user overrides and automatically refresh available choices when server metadata changes.
+
+Discovery supports advertised capabilities from llama-swap, llama.cpp, Ollama, LM Studio, oMLX, MLX-VLM, Exo, and compatible model catalogs. See [Reasoning and effort](#reasoning-and-effort-opencode-v2) for supported metadata sources and manual configuration when an engine has no advertised effort list.
 
 ## What CuratedCoding corrected
 
@@ -39,7 +49,7 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 ### Installation and verification
 
 - Publish a versioned, compiled GitHub package installable through OpenCode's standard `plugin add` command, with a downloadable npm archive, pinned direct dependencies, and documented upgrade, uninstall and rollback steps.
-- Expand regression coverage to 140 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1 and v2.6.5. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
+- Expand regression coverage to 140 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1, v2.6.5 and v2.6.7. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
 
 Inventory retention is scoped to the running v2 plugin instance. A fresh startup still requires successful discovery, and the synthetic validation exercises provider behavior without running real models.
 
@@ -82,19 +92,19 @@ https://github.com/user-attachments/assets/8693fd22-c311-4cb4-913b-93d5a531b23c
 On OpenCode v2, install the pinned release directly from GitHub:
 
 ```sh
-opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3
+opencode plugin add github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4
 ```
 
-If switching from an existing local-provider build, first follow the [uninstall instructions below](#uninstall-or-switch-versions). To preserve existing plugin options and model overrides, you can instead replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` in your global OpenCode configuration. Install while affected OpenCode sessions are idle.
+If switching from an existing local-provider build, first follow the [uninstall instructions below](#uninstall-or-switch-versions). To preserve existing plugin options and model overrides, you can instead replace its package specifier with `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4` in your global OpenCode configuration. Install while affected OpenCode sessions are idle.
 
 ### Installing from the release archive
 
-The compiled npm package is also available from [release v0.3.1-curated.3](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.3). This method requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
+The compiled npm package is also available from [release v0.3.1-curated.4](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.4). This method requires Node.js and npm in the same environment where OpenCode runs (including WSL, if applicable).
 
 ```sh
 cd ~
-npm install --prefix ./.opencode-local-provider/0.3.1-curated.3 --omit=dev https://github.com/CuratedCoding/opencode-local-provider/releases/download/v0.3.1-curated.3/curatedcoding-opencode-local-provider-0.3.1-curated.3.tgz
-npm root --prefix ./.opencode-local-provider/0.3.1-curated.3
+npm install --prefix ./.opencode-local-provider/0.3.1-curated.4 --omit=dev https://github.com/CuratedCoding/opencode-local-provider/releases/download/v0.3.1-curated.4/curatedcoding-opencode-local-provider-0.3.1-curated.4.tgz
+npm root --prefix ./.opencode-local-provider/0.3.1-curated.4
 ```
 
 Append `/@curatedcoding/opencode-local-provider` to the absolute path printed by the last command. In your OpenCode v2 global configuration, change the `package` value in your existing local-provider plugin entry to that absolute directory. For a new installation, add the directory to the `plugins` array as a package object. Keep any existing `options` and model overrides. On Windows, use forward slashes or escaped backslashes in JSON paths. Install while affected OpenCode sessions are idle.
@@ -136,6 +146,7 @@ Common examples (choose the command that matches your **SOURCE** exactly):
 | `@0xdon0/opencode-local-provider` | `opencode plugin remove "@0xdon0/opencode-local-provider"` |
 | `@0xdon0/opencode-local-provider@0.3.1` | `opencode plugin remove "@0xdon0/opencode-local-provider@0.3.1"` |
 | `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3` | `opencode plugin remove "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3"` |
+| `github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4` | `opencode plugin remove "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4"` |
 
 Run `opencode plugin list` again to confirm the old plugin is gone before installing the new build. If the removal command reports that the package is not configured, check the exact entry in the global configuration's `plugins` array. You can also remove that one entry manually. Check project-level configuration for additional entries if the plugin still appears.
 
@@ -153,7 +164,7 @@ After removing or switching away from this release in all OpenCode configuration
 
 ```sh
 cd ~
-npm uninstall --prefix ./.opencode-local-provider/0.3.1-curated.3 @curatedcoding/opencode-local-provider
+npm uninstall --prefix ./.opencode-local-provider/0.3.1-curated.4 @curatedcoding/opencode-local-provider
 ```
 
 ## Provider Setup
@@ -240,7 +251,7 @@ The same package works with OpenCode v2. Setup differs in a few places:
   {
     "plugins": [
       {
-        "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3",
+        "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4",
         "options": {
           "includeDefaults": true,
           "targets": {
@@ -312,7 +323,7 @@ v2:
 {
   "plugins": [
     {
-      "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.3",
+      "package": "github:CuratedCoding/opencode-local-provider#v0.3.1-curated.4",
       "options": {
         "targets": {
           "swap": {
