@@ -39,7 +39,7 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 ### Installation and verification
 
 - Publish a versioned, compiled GitHub package installable through OpenCode's standard `plugin add` command, with a downloadable npm archive, pinned direct dependencies, and documented upgrade, uninstall and rollback steps.
-- Expand regression coverage to 133 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1 and v2.6.5. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
+- Expand regression coverage to 138 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1 and v2.6.5. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
 
 Inventory retention is scoped to the running v2 plugin instance. A fresh startup still requires successful discovery, and the synthetic validation exercises provider behavior without running real models.
 
@@ -406,7 +406,7 @@ This works for any OpenCode model field, such as `name`, `limit`, `modalities`, 
 
 ### Reasoning and effort (OpenCode v2)
 
-Where a server explicitly reports supported reasoning efforts, the plugin exposes those choices as model variants. Supported discovery sources include newer llama-swap and llama.cpp catalogs, Ollama's `/api/show` thinking metadata, oMLX string-valued reasoning levels, and OpenAI-compatible listings that advertise an effort list. Select the desired variant in OpenCode's model picker or append `#<variant>` to the model reference. Selecting the default leaves the model engine's reasoning settings in effect.
+Where a server explicitly reports supported reasoning efforts, the plugin exposes those choices as model variants. Supported discovery sources include newer llama-swap and llama.cpp catalogs, Ollama's `/api/show` thinking metadata, oMLX reasoning levels, LM Studio's native v1 model catalog, MLX-VLM's loaded-model listing and OpenAI-compatible listings that advertise an effort list. Exo's explicitly advertised thinking toggle and oMLX's on/off controls use the backend's boolean `enable_thinking` request field. Select the desired variant in OpenCode's model picker or append `#<variant>` to the model reference. Selecting the default leaves the model engine's reasoning settings in effect.
 
 Many engines, including direct vLLM servers, do not include an effort list in their model inventory. Reasoning support alone does not establish which levels are available. You can define the variants explicitly in `providers.local.models`, using the exact levels supported by your engine and model. For example:
 
@@ -437,7 +437,7 @@ OpenCode sends `settings.reasoningEffort` as `reasoning_effort` in the OpenAI-co
 }
 ```
 
-The required fields depend on the engine version and model template. Reasoning token budgets are separate controls and must use the engine's documented request fields. The plugin leaves reasoning response-field handling to OpenCode; a model that requires a particular field can set `compatibility.reasoningField` explicitly. For LM Studio, MLX-VLM and other engines without discovered effort levels, use explicit per-model variants. See [OpenCode model settings](https://opencode.ai/docs/models/), [vLLM reasoning outputs](https://docs.vllm.ai/en/stable/features/reasoning_outputs/) and [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking).
+The required fields depend on the engine version and model template. Reasoning token budgets are separate controls and must use the engine's documented request fields. The plugin leaves reasoning response-field handling to OpenCode; a model that requires a particular field can set `compatibility.reasoningField` explicitly. For engines and versions without discovered effort levels, use explicit per-model variants. LM Studio and MLX-VLM retain their existing inventory when their optional reasoning metadata is unavailable. See [OpenCode model settings](https://opencode.ai/docs/models/), [vLLM reasoning outputs](https://docs.vllm.ai/en/stable/features/reasoning_outputs/), [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking) and [LM Studio's model-list API](https://lmstudio.ai/docs/developer/rest/list).
 
 On OpenCode v1, use `provider.local.models.<target>/<model>.reasoning: true` and the v1 `variants` object, for example `"variants": { "high": { "reasoningEffort": "high" } }`. Automatic effort discovery currently populates the v2 variant picker.
 

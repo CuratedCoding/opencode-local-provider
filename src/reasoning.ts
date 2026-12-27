@@ -10,3 +10,7 @@ export function effortVariants(levels: unknown): ReasoningVariant[] | undefined 
   if (levels.length > 0 && names.length === 0) return undefined
   return [...new Set(names)].filter((level) => level !== "default").map((effort) => ({ id: effort, effort }))
 }
+
+export function thinkingToggle(id: "on" | "off"): ReasoningVariant {
+  return { id, body: { enable_thinking: id === "on" } }
+}

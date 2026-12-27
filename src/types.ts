@@ -11,11 +11,11 @@ export type CapabilityEvidence = {
   vision?: boolean
 }
 
-// A selectable effort that the server advertises or explicitly supports.
-export type ReasoningVariant = {
-  id: string
-  effort: string
-}
+// A selectable control supported by the server. Some engines expose a
+// thinking toggle independently of named reasoning effort.
+export type ReasoningVariant =
+  | { id: string; effort: string; body?: Record<string, unknown> }
+  | { id: string; effort?: never; body: Record<string, unknown> }
 
 export type LocalModel = {
   id: string

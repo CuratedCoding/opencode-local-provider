@@ -124,11 +124,16 @@ export function listingReasoningVariants(item: ModelItem) {
   if ([capability, proxy, item.reasoning].some((entry) => entry === false || field(entry, "supported") === false)) {
     return []
   }
-  return effortVariants(field(item.capabilities, "reasoning_efforts")) ??
+  const variants = effortVariants(field(item.capabilities, "reasoning_efforts")) ??
     effortVariants(field(capability, "efforts")) ??
     effortVariants(field(proxy, "efforts")) ??
     effortVariants(field(item.reasoning, "supported_efforts")) ??
     (field(options, "type") === "effort" ? effortVariants(field(options, "values")) : undefined)
+  // OpenRouter-style catalogs can explicitly mark reasoning as mandatory.
+  // Suppress a contradictory disable choice while retaining named efforts.
+  return field(item.reasoning, "mandatory") === true
+    ? variants?.filter(({ effort }) => effort !== "none" && effort !== "off")
+    : variants
 }
 
 // Explicit non-chat type labels seen in OpenAI-compatible catalogs. Unknown

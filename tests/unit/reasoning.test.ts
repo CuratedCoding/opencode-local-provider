@@ -37,6 +37,7 @@ describe("Advertised reasoning effort", () => {
 
   test("recognizes documented proxy formats without inventing options from a capability flag", () => {
     expect(modelFromListing({ id: "test", reasoning: { supported_efforts: ["off", "max"] } }).reasoningVariants).toEqual(variants(["off", "max"]))
+    expect(modelFromListing({ id: "test", reasoning: { mandatory: true, supported_efforts: ["off", "none", "high"] } }).reasoningVariants).toEqual(variants(["high"]))
     expect(modelFromListing({ id: "test", reasoning_options: { type: "effort", values: ["low"] } }).reasoningVariants).toEqual(variants(["low"]))
     expect(modelFromListing({ id: "test", reasoning_options: [{ type: "budget" }, { type: "effort", values: ["low"] }] }).reasoningVariants).toEqual(variants(["low"]))
     expect(modelFromListing({ id: "test", meta: { llamaswap: { reasoning: { supported: true, efforts: ["medium"] } } } }).reasoningVariants).toEqual(variants(["medium"]))
@@ -109,5 +110,25 @@ describe("Advertised reasoning effort", () => {
     })
     const result = await probe(endpoint, "omlx")
     expect(result.models[0]?.reasoningVariants).toEqual(variants(["low", "high"]))
+  })
+
+  test("oMLX distinguishes thinking toggles from model effort levels", async () => {
+    serve({
+      [`${endpoint}/health`]: { engine_pool: { model_count: 2 } },
+      [`${endpoint}/v1/models/status`]: { models: [
+        { id: "toggle", loaded: true, model_type: "llm", reasoning_levels: ["off", "on"] },
+        { id: "effort", loaded: true, model_type: "llm", reasoning_levels: ["off", "high"] },
+      ] },
+    })
+    const result = await probe(endpoint, "omlx")
+    const models = buildModels("test-target", endpoint, result.models)
+    expect(models[0]?.variants).toEqual([
+      { id: "off", body: { enable_thinking: false } },
+      { id: "on", body: { enable_thinking: true } },
+    ])
+    expect(models[1]?.variants).toEqual([
+      { id: "off", body: { enable_thinking: false } },
+      { id: "high", settings: { reasoningEffort: "high" }, body: { enable_thinking: true } },
+    ])
   })
 })

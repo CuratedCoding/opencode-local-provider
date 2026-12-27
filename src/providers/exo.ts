@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { thinkingToggle } from "../reasoning"
 import type { LocalModel } from "../types"
 import type { ProviderImpl } from "./shared"
 
@@ -143,6 +144,9 @@ async function probe(url: string, headers?: Record<string, string>): Promise<Loc
         context: modelCard?.contextLength ?? 0,
         toolcall: modelCard?.capabilities?.includes("tools") ?? false,
         vision: reportsVision(modelCard),
+        ...(modelCard?.capabilities?.includes("thinking_toggle")
+          ? { reasoningVariants: [thinkingToggle("off"), thinkingToggle("on")] }
+          : {}),
       },
     ]
   })

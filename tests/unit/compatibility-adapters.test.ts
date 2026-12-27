@@ -311,6 +311,26 @@ function exoState() {
 }
 
 describe("Exo compatibility", () => {
+  test("offers only the explicitly advertised thinking toggle", async () => {
+    mockServer({
+      [`${EXO}/v1/models`]: () => json(EXO_LISTING),
+      [`${EXO}/state`]: () => json({
+        instances: {
+          toggle: readyInstance("toggle-model", "runner-ready", { capabilities: ["thinking", "thinking_toggle"] }),
+          thinking: readyInstance("thinking-model", "runner-ready", { capabilities: ["thinking"] }),
+        },
+        runners: { "runner-ready": { RunnerReady: { shards: 1 } } },
+      }),
+    })
+    const result = await probe(EXO, "exo")
+    const models = buildModels("box", EXO, result.models)
+    expect(models[0]?.variants).toEqual([
+      { id: "off", body: { enable_thinking: false } },
+      { id: "on", body: { enable_thinking: true } },
+    ])
+    expect(models[1]?.variants).toEqual([])
+  })
+
   test("detects an exo-owned listing and lists ready state instances", async () => {
     const calls = mockServer({
       [`${EXO}/v1/models`]: () => json(EXO_LISTING),
@@ -556,7 +576,7 @@ describe("MLX-VLM compatibility", () => {
     await expect(probe(MLXVLM, "mlxvlm")).resolves.toEqual({ kind: "mlxvlm", models: [] })
   })
 
-  test("sends the target key on both health requests", async () => {
+  test("sends the target key on health and reasoning metadata requests", async () => {
     const calls = mockServer({
       [`${MLXVLM}/health`]: requireBearer("test-key", () =>
         mlxHealth(
@@ -569,13 +589,30 @@ describe("MLX-VLM compatibility", () => {
           "mlx_vlm",
         ),
       ),
+      [`${MLXVLM}/v1/models`]: requireBearer("test-key", () => json({ data: [
+        { id: MLX_MODEL, loaded: true, reasoning_efforts: ["none", "high"] },
+        { id: "unloaded-model", loaded: false, reasoning_efforts: ["max"] },
+      ] })),
     })
 
     const result = await probe(MLXVLM, "mlxvlm", { apiKey: "test-key" })
 
     expect(result.models).toHaveLength(1)
-    expect(calls).toHaveLength(2)
+    expect(result.models[0]?.reasoningVariants).toEqual([{ id: "none", effort: "none" }, { id: "high", effort: "high" }])
+    expect(calls).toHaveLength(3)
     expect(onlyBearer(calls, "test-key")).toBe(true)
+  })
+
+  test("keeps the health model and its identity when reasoning metadata does not match", async () => {
+    mockServer({
+      [`${MLXVLM}/health`]: () => mlxHealth({ status: "ok", loaded_model: MLX_MODEL }, "mlx_vlm"),
+      [`${MLXVLM}/v1/models`]: () => json({ data: [
+        { id: MLX_MODEL, loaded: false, reasoning_efforts: ["high"] },
+        { id: "unrelated", loaded: true, reasoning_efforts: ["max"] },
+      ] }),
+    })
+    const result = await probe(MLXVLM, "mlxvlm")
+    expect(result.models).toEqual([{ id: MLX_MODEL, context: 0, toolcall: false, vision: true }])
   })
 
   test("reports a health failure after detection succeeds", async () => {

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { effortVariants } from "../reasoning"
+import { effortVariants, thinkingToggle } from "../reasoning"
 import type { LocalModel, LocalTarget } from "../types"
 import { warnProvider, type ProviderImpl } from "./shared"
 
@@ -80,7 +80,14 @@ async function probe(
     .filter((model) => model.model_type === "llm" || model.model_type === "vlm")
     .filter((model) => !loadedOnly || model.loaded === true)
     .map((model) => {
-      const reasoningVariants = effortVariants(model.reasoning_levels)
+      const efforts = effortVariants(model.reasoning_levels)
+      const canDisable = efforts?.some(({ id }) => id === "off")
+      // Match oMLX's own reasoning picker: on/off are boolean controls,
+      // and a named level enables thinking when the model exposes off.
+      const reasoningVariants = efforts?.map((variant) => {
+        if (variant.id === "off" || variant.id === "on") return thinkingToggle(variant.id)
+        return canDisable ? { ...variant, body: { enable_thinking: true } } : variant
+      })
       return {
         id: model.id,
         context: positive(model.max_context_window) ?? 0,

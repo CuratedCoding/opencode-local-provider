@@ -76,6 +76,21 @@ import { createOpencodeClient } from "@opencode-ai/sdk/v2/client";
 
 // src/providers/exo.ts
 import { z } from "zod";
+
+// src/reasoning.ts
+function effortVariants(levels) {
+  if (!Array.isArray(levels))
+    return;
+  const names = levels.filter((level) => typeof level === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(level));
+  if (levels.length > 0 && names.length === 0)
+    return;
+  return [...new Set(names)].filter((level) => level !== "default").map((effort) => ({ id: effort, effort }));
+}
+function thinkingToggle(id) {
+  return { id, body: { enable_thinking: id === "on" } };
+}
+
+// src/providers/exo.ts
 var ModelCardSchema = z.object({
   contextLength: z.number().optional(),
   capabilities: z.array(z.string()).optional(),
@@ -183,7 +198,8 @@ async function probe(url, headers) {
         id: modelId,
         context: modelCard?.contextLength ?? 0,
         toolcall: modelCard?.capabilities?.includes("tools") ?? false,
-        vision: reportsVision(modelCard)
+        vision: reportsVision(modelCard),
+        ...modelCard?.capabilities?.includes("thinking_toggle") ? { reasoningVariants: [thinkingToggle("off"), thinkingToggle("on")] } : {}
       }
     ];
   });
@@ -196,18 +212,6 @@ var exo_default = exo;
 
 // src/providers/llamacpp.ts
 import { z as z2 } from "zod";
-
-// src/reasoning.ts
-function effortVariants(levels) {
-  if (!Array.isArray(levels))
-    return;
-  const names = levels.filter((level) => typeof level === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(level));
-  if (levels.length > 0 && names.length === 0)
-    return;
-  return [...new Set(names)].filter((level) => level !== "default").map((effort) => ({ id: effort, effort }));
-}
-
-// src/providers/llamacpp.ts
 var PropsSchema = z2.object({
   default_generation_settings: z2.object({ n_ctx: z2.number().optional() }).optional(),
   modalities: z2.object({ vision: z2.boolean().optional() }).nullish(),
@@ -398,7 +402,8 @@ function listingReasoningVariants(item) {
   if ([capability, proxy, item.reasoning].some((entry) => entry === false || field(entry, "supported") === false)) {
     return [];
   }
-  return effortVariants(field(item.capabilities, "reasoning_efforts")) ?? effortVariants(field(capability, "efforts")) ?? effortVariants(field(proxy, "efforts")) ?? effortVariants(field(item.reasoning, "supported_efforts")) ?? (field(options, "type") === "effort" ? effortVariants(field(options, "values")) : undefined);
+  const variants = effortVariants(field(item.capabilities, "reasoning_efforts")) ?? effortVariants(field(capability, "efforts")) ?? effortVariants(field(proxy, "efforts")) ?? effortVariants(field(item.reasoning, "supported_efforts")) ?? (field(options, "type") === "effort" ? effortVariants(field(options, "values")) : undefined);
+  return field(item.reasoning, "mandatory") === true ? variants?.filter(({ effort }) => effort !== "none" && effort !== "off") : variants;
 }
 var NONCHAT_TYPES = new Set([
   "embedding",
@@ -585,6 +590,51 @@ var ModelItemSchema2 = z5.object({
 var ModelsResponseSchema4 = z5.object({
   data: z5.array(z5.unknown())
 });
+var NativeModelsSchema = z5.object({ models: z5.array(z5.unknown()) });
+var NativeModelSchema = z5.object({
+  key: z5.string().min(1),
+  type: z5.string(),
+  loaded_instances: z5.array(z5.unknown()).optional(),
+  variants: z5.array(z5.unknown()).optional(),
+  selected_variant: z5.unknown().optional(),
+  capabilities: z5.unknown().optional()
+});
+var NativeCapabilitiesSchema = z5.object({
+  reasoning: z5.object({ allowed_options: z5.unknown().optional() }).nullish()
+});
+var NativeInstanceSchema = z5.object({ id: z5.string().min(1) });
+async function reasoningCatalog(url, headers) {
+  const result = new Map;
+  try {
+    const res = await fetch(url + "/api/v1/models", { headers, signal: AbortSignal.timeout(1000) });
+    if (!res.ok)
+      return result;
+    const listing = NativeModelsSchema.safeParse(await res.json());
+    if (!listing.success)
+      return result;
+    for (const raw of listing.data.models) {
+      const parsed = NativeModelSchema.safeParse(raw);
+      if (!parsed.success || !["llm", "vlm"].includes(parsed.data.type))
+        continue;
+      const model = parsed.data;
+      const capabilities = NativeCapabilitiesSchema.safeParse(model.capabilities);
+      const variants = effortVariants(capabilities.success ? capabilities.data.reasoning?.allowed_options : undefined)?.map((variant) => variant.id === "off" ? { id: variant.id, effort: "none" } : variant);
+      const ids = new Set([model.key]);
+      for (const instance of model.loaded_instances ?? []) {
+        const loaded = NativeInstanceSchema.safeParse(instance);
+        if (loaded.success)
+          ids.add(loaded.data.id);
+      }
+      for (const variant of [...model.variants ?? [], model.selected_variant]) {
+        if (typeof variant === "string" && variant)
+          ids.add(variant);
+      }
+      for (const id of ids)
+        result.set(id, result.has(id) ? undefined : variants);
+    }
+  } catch {}
+  return result;
+}
 function positive(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
@@ -605,10 +655,10 @@ async function detect5(url, headers) {
   }
 }
 async function probe5(url, headers, target) {
-  const res = await fetch(url + "/api/v0/models", {
-    headers,
-    signal: AbortSignal.timeout(1000)
-  });
+  const [res, reasoning] = await Promise.all([
+    fetch(url + "/api/v0/models", { headers, signal: AbortSignal.timeout(1000) }),
+    reasoningCatalog(url, headers)
+  ]);
   if (!res.ok)
     throw new Error(`LM Studio probe failed: ${res.status}`);
   let body;
@@ -632,12 +682,16 @@ async function probe5(url, headers, target) {
     warnProvider(`LM Studio listing skipped ${invalid} invalid model record${invalid === 1 ? "" : "s"}`);
   }
   const loadedOnly = target?.includeUnloaded !== true;
-  return records.filter((item) => item.type === "llm" || item.type === "vlm").filter((item) => !loadedOnly || item.state === "loaded").map((item) => ({
-    id: item.id,
-    context: positive(item.loaded_context_length) ?? positive(item.max_context_length) ?? 0,
-    toolcall: item.capabilities?.includes("tool_use") ?? false,
-    vision: item.type === "vlm"
-  }));
+  return records.filter((item) => item.type === "llm" || item.type === "vlm").filter((item) => !loadedOnly || item.state === "loaded").map((item) => {
+    const reasoningVariants = reasoning.get(item.id);
+    return {
+      id: item.id,
+      context: positive(item.loaded_context_length) ?? positive(item.max_context_length) ?? 0,
+      toolcall: item.capabilities?.includes("tool_use") ?? false,
+      vision: item.type === "vlm",
+      ...reasoningVariants !== undefined ? { reasoningVariants } : {}
+    };
+  });
 }
 var lmstudio = {
   detect: detect5,
@@ -653,6 +707,29 @@ var HealthSchema = z6.object({
   loaded_context_size: z6.number().nullable().optional(),
   loaded_tool_parser: z6.string().nullable().optional()
 });
+var ModelsSchema = z6.object({ data: z6.array(z6.unknown()) });
+var ModelSchema = z6.object({
+  id: z6.string(),
+  loaded: z6.boolean().optional(),
+  reasoning_efforts: z6.unknown().optional()
+});
+async function reasoningForModel(url, id, headers) {
+  try {
+    const res = await fetch(url + "/v1/models", { headers, signal: AbortSignal.timeout(1000) });
+    if (!res.ok)
+      return;
+    const listing = ModelsSchema.safeParse(await res.json());
+    if (!listing.success)
+      return;
+    const matches = listing.data.data.flatMap((raw) => {
+      const item = ModelSchema.safeParse(raw);
+      return item.success && item.data.id === id && item.data.loaded === true ? [item.data] : [];
+    });
+    if (matches.length === 1)
+      return effortVariants(matches[0]?.reasoning_efforts);
+  } catch {}
+  return;
+}
 async function runtimeHealth(url, headers, timeout = 1000) {
   const res = await fetch(url + "/health", {
     headers,
@@ -686,12 +763,14 @@ async function probe6(url, headers) {
   if (!loadedModel) {
     return [];
   }
+  const reasoningVariants = await reasoningForModel(url, loadedModel, headers);
   return [
     {
       id: loadedModel,
       context: health.loaded_context_size ?? 0,
       toolcall: health.loaded_tool_parser !== undefined && health.loaded_tool_parser !== null,
-      vision: true
+      vision: true,
+      ...reasoningVariants !== undefined ? { reasoningVariants } : {}
     }
   ];
 }
@@ -991,7 +1070,13 @@ async function probe8(url, headers, target) {
   }
   const loadedOnly = target?.includeUnloaded !== true;
   return records.filter((model) => model.model_type === "llm" || model.model_type === "vlm").filter((model) => !loadedOnly || model.loaded === true).map((model) => {
-    const reasoningVariants = effortVariants(model.reasoning_levels);
+    const efforts = effortVariants(model.reasoning_levels);
+    const canDisable = efforts?.some(({ id }) => id === "off");
+    const reasoningVariants = efforts?.map((variant) => {
+      if (variant.id === "off" || variant.id === "on")
+        return thinkingToggle(variant.id);
+      return canDisable ? { ...variant, body: { enable_thinking: true } } : variant;
+    });
     return {
       id: model.id,
       context: positive3(model.max_context_window) ?? 0,
@@ -1398,9 +1483,10 @@ function buildModels(target, url, list, apiKey) {
       providerID: LOCAL_PROVIDER_ID,
       name: name(target, model),
       capabilities: { tools: model.toolcall, input, output: ["text"] },
-      variants: (model.reasoningVariants ?? []).map(({ id, effort }) => ({
+      variants: (model.reasoningVariants ?? []).map(({ id, effort, body }) => ({
         id,
-        settings: { reasoningEffort: effort }
+        ...effort !== undefined ? { settings: { reasoningEffort: effort } } : {},
+        ...body !== undefined ? { body } : {}
       })),
       time: { released: 0 },
       cost: [],
