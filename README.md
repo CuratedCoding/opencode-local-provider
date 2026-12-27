@@ -39,7 +39,7 @@ The repairs are based on the [immediate fork's 0.3.1 release](https://github.com
 ### Installation and verification
 
 - Publish a versioned, compiled GitHub package installable through OpenCode's standard `plugin add` command, with a downloadable npm archive, pinned direct dependencies, and documented upgrade, uninstall and rollback steps.
-- Expand regression coverage to 138 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1 and v2.6.5. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
+- Expand regression coverage to 140 passing unit tests. Typechecking and bundle compilation pass. Synthetic model discovery and authentication have been verified on OpenCode 1.18.29, 1.18.31, 2.6.1, 2.6.4 and 2.6.5. Native GitHub installation, saved-target startup, session resume and model-override checks cover OpenCode v2. Reasoning variant request payloads were verified using synthetic endpoints on v2.6.1 and v2.6.5. See the manually triggered [Batch Validation workflow](https://github.com/CuratedCoding/opencode-local-provider/actions/workflows/batch-validation.yml).
 
 Inventory retention is scoped to the running v2 plugin instance. A fresh startup still requires successful discovery, and the synthetic validation exercises provider behavior without running real models.
 

@@ -433,6 +433,7 @@ type PublishedModel = {
   limit?: { context?: number }
   capabilities?: { tools?: boolean; input?: string[] }
   settings?: Record<string, unknown>
+  variants?: Array<{ id: string; settings?: { reasoningEffort?: string } }>
 }
 
 function publishedCatalog(host: { transforms: Array<(editor: unknown) => void> }) {
@@ -598,6 +599,51 @@ describe("v2 catalog lifecycle (audit regressions)", () => {
     expect(host.reloadCalls).toBe(2)
     expect(host.displayed).toEqual(["alpha/model-a", "alpha/model-b"])
     host.cleanup()
+  })
+
+  test("refresh publishes changed reasoning choices, retries publication and clears withdrawn choices", async () => {
+    const timers = installFakeTimers()
+    let efforts: string[] | undefined = ["low", "max"]
+    let unavailable = false
+    globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) !== `${ALPHA}/v1/models`) return new Response(null, { status: 404 })
+      if (new Headers(init?.headers).get("Authorization") !== "Bearer dummy-key") return new Response(null, { status: 401 })
+      if (unavailable) return new Response(null, { status: 503 })
+      return Response.json({ data: [{ id: "test-model", reasoning: { supported_efforts: efforts } }] })
+    }) as unknown as typeof fetch
+    const host = await startHost({
+      includeDefaults: false,
+      targets: { alpha: { url: ALPHA, kind: "openai", apiKey: "dummy-key" } },
+    })
+
+    const choices = () => publishedCatalog(host)[0]?.variants
+    const variants = (levels: string[]) => levels.map((id) => ({ id, settings: { reasoningEffort: id } }))
+    expect(choices()).toEqual(variants(["low", "max"]))
+
+    efforts = ["high", "xhigh"]
+    host.reloadFailures = 1
+    await triggerRefresh(timers.timers)
+    expect(host.reloadCalls).toBe(1)
+    expect(choices()).toEqual(variants(["low", "max"]))
+
+    await triggerRefresh(timers.timers)
+    expect(host.reloadCalls).toBe(2)
+    expect(choices()).toEqual(variants(["high", "xhigh"]))
+    expect(publishedCatalog(host)[0]?.settings).toEqual({ baseURL: `${ALPHA}/v1`, apiKey: "dummy-key" })
+    expect(publishedModels(host)).toEqual(["alpha/test-model"])
+
+    unavailable = true
+    await triggerRefresh(timers.timers)
+    expect(choices()).toEqual(variants(["high", "xhigh"]))
+    expect(host.reloadCalls).toBe(2)
+
+    unavailable = false
+    efforts = undefined
+    await triggerRefresh(timers.timers)
+    expect(choices()).toEqual([])
+    expect(host.reloadCalls).toBe(3)
+    await triggerRefresh(timers.timers)
+    expect(host.reloadCalls).toBe(3)
   })
 
   // Defect 4: teardown fences the state and reload, and cleans up the timer.

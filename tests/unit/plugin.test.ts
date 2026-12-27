@@ -119,6 +119,8 @@ describe("config hook", () => {
             limit: { context: 200000, output: 20000 },
             modalities: { input: ["text", "image"] },
             options: { temperature: 0.6 },
+            reasoning: true,
+            variants: { custom: { reasoningEffort: "xhigh" } },
           },
         },
       })
@@ -128,6 +130,8 @@ describe("config hook", () => {
       const model = cfg.provider!.local!.models!["swap/qwen"]!
       expect(model.id).toBe("qwen")
       expect(model.name).toBe("My Qwen")
+      expect(model.reasoning).toBe(true)
+      expect(model.variants).toEqual({ custom: { reasoningEffort: "xhigh" } })
       expect(model.limit).toEqual({ context: 200000, output: 20000 })
       expect(model.modalities).toEqual({ input: ["text", "image"], output: ["text"] })
       expect(model.attachment).toBe(true)

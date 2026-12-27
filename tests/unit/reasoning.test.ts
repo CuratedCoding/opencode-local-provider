@@ -48,6 +48,19 @@ describe("Advertised reasoning effort", () => {
     expect(buildModels("test-target", endpoint, [modelFromListing({ id: "test" })])[0]?.variants).toEqual([])
   })
 
+  test("does not invent intermediate levels or change an engine's unusual effort names", () => {
+    const model = modelFromListing({
+      id: "test",
+      reasoning: { mandatory: true, supported_efforts: ["max", "high", "low"], default_effort: "max" },
+    })
+    const [info] = buildModels("test-target", endpoint, [model])
+    expect(info?.variants).toEqual(["max", "high", "low"].map((id) => ({ id, settings: { reasoningEffort: id } })))
+    expect(info?.settings).toEqual({ baseURL: `${endpoint}/v1` })
+
+    const unusual = modelFromListing({ id: "test", reasoning: { supported_efforts: ["none", "extra-high", "ultra"] } })
+    expect(unusual.reasoningVariants).toEqual(variants(["none", "extra-high", "ultra"]))
+  })
+
   test("retains explicit effort in a vLLM listing", async () => {
     serve({ [`${endpoint}/v1/models`]: { data: [{ id: "test", owned_by: "vllm", max_model_len: 8192, reasoning: { supported_efforts: ["low", "high"] } }] } })
     const result = await probe(endpoint, "vllm")
