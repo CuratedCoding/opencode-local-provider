@@ -42,9 +42,10 @@ async function probe(url: string, headers?: Record<string, string>): Promise<Loc
 
   return body.data.filter(isChatModel).map((item) => {
     const evidence = capabilityEvidence(item)
+    const listed = modelFromListing(item)
     const context = typeof item.max_model_len === "number" && item.max_model_len > 0
       ? item.max_model_len
-      : modelFromListing(item).context
+      : listed.context
     return {
       id: item.id,
       context,
@@ -52,6 +53,7 @@ async function probe(url: string, headers?: Record<string, string>): Promise<Loc
       // capabilities, while allowing explicit listing metadata to override them.
       toolcall: evidence.toolcall ?? true,
       vision: evidence.vision ?? item.id.toLowerCase().includes("vl"),
+      ...(listed.reasoningVariants !== undefined ? { reasoningVariants: listed.reasoningVariants } : {}),
     }
   })
 }

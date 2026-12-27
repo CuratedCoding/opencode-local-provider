@@ -80,7 +80,9 @@ async function probe(url: string, headers?: Record<string, string>, target?: Loc
       if (!loadedModels?.has(item.id)) return model
       const running = await runtimeInfo(`${url}/upstream/${item.id}`, headers)
       const context = running.context && running.context > 0 ? running.context : undefined
-      if (!context && running.toolcall === undefined && running.vision === undefined) return model
+      if (!context && running.toolcall === undefined && running.vision === undefined && running.reasoningVariants === undefined) {
+        return model
+      }
       const reported: CapabilityEvidence = {
         ...evidence,
         ...(running.toolcall !== undefined ? { toolcall: running.toolcall } : {}),
@@ -91,6 +93,10 @@ async function probe(url: string, headers?: Record<string, string>, target?: Loc
         context: context ?? model.context,
         toolcall: running.toolcall ?? model.toolcall,
         vision: running.vision ?? model.vision,
+        // The proxy may explicitly configure the effort ladder. Only use
+        // metadata from its running engine when the listing has none.
+        ...(model.reasoningVariants === undefined && running.reasoningVariants !== undefined
+          ? { reasoningVariants: running.reasoningVariants } : {}),
         live: true,
         ...(context === undefined ? { liveContext: false } : {}),
         ...(reported.toolcall !== undefined || reported.vision !== undefined ? { reported } : {}),

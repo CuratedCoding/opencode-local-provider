@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { effortVariants } from "../reasoning"
 import type { LocalModel, LocalTarget } from "../types"
 import { warnProvider, type ProviderImpl } from "./shared"
 
@@ -23,6 +24,7 @@ const ModelItemSchema = z.object({
   loaded: z.boolean(),
   model_type: z.string().min(1),
   max_context_window: z.number().optional(),
+  reasoning_levels: z.unknown().optional(),
 })
 
 function positive(value: number | undefined) {
@@ -77,15 +79,18 @@ async function probe(
   return records
     .filter((model) => model.model_type === "llm" || model.model_type === "vlm")
     .filter((model) => !loadedOnly || model.loaded === true)
-    .map((model) => ({
-      id: model.id,
-      context: positive(model.max_context_window) ?? 0,
-      // The status endpoint has no capability field. `true` preserves the
-      // long-standing behavior for llm/vlm models; revisit if oMLX exposes an
-      // authoritative tools capability.
-      toolcall: true,
-      vision: model.model_type === "vlm",
-    }))
+    .map((model) => {
+      const reasoningVariants = effortVariants(model.reasoning_levels)
+      return {
+        id: model.id,
+        context: positive(model.max_context_window) ?? 0,
+        // The status endpoint has no tools capability field. `true` preserves
+        // the long-standing behavior for llm/vlm models.
+        toolcall: true,
+        vision: model.model_type === "vlm",
+        ...(reasoningVariants !== undefined ? { reasoningVariants } : {}),
+      }
+    })
 }
 
 const omlx: ProviderImpl = {

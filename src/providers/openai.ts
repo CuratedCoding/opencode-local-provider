@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { effortVariants } from "../reasoning"
 import type { CapabilityEvidence, LocalModel } from "../types"
 import type { ProviderImpl } from "./shared"
 
@@ -16,6 +17,8 @@ const ModelItemSchema = z.object({
   model_type: z.unknown().optional(),
   capabilities: z.unknown().optional(),
   supported_parameters: z.unknown().optional(),
+  reasoning: z.unknown().optional(),
+  reasoning_options: z.unknown().optional(),
   architecture: z.unknown().optional(),
   meta: z.unknown().optional(),
 })
@@ -89,6 +92,7 @@ export function modelFromListing(item: ModelItem): LocalModel {
   const capabilities = capabilityList(item.capabilities)
   const name = typeof item.name === "string" ? item.name.trim() : ""
   const evidence = capabilityEvidence(item)
+  const reasoningVariants = listingReasoningVariants(item)
   return {
     id: item.id,
     ...(name && name !== item.id ? { name } : {}),
@@ -104,7 +108,27 @@ export function modelFromListing(item: ModelItem): LocalModel {
       evidence.toolcall ??
       capabilities.some((item) => ["tools", "tool_use", "function_calling"].includes(item)),
     vision: evidence.vision ?? false,
+    ...(reasoningVariants !== undefined ? { reasoningVariants } : {}),
   }
+}
+
+// llama-swap publishes an effort list in its capabilities and metadata, as
+// well as OpenRouter- and Vercel-compatible listing fields. A declared
+// reasoning capability alone does not describe which effort values work.
+export function listingReasoningVariants(item: ModelItem) {
+  const capability = field(item.capabilities, "reasoning")
+  const proxy = field(field(item.meta, "llamaswap"), "reasoning")
+  const options = Array.isArray(item.reasoning_options)
+    ? item.reasoning_options.find((option) => field(option, "type") === "effort")
+    : item.reasoning_options
+  if ([capability, proxy, item.reasoning].some((entry) => entry === false || field(entry, "supported") === false)) {
+    return []
+  }
+  return effortVariants(field(item.capabilities, "reasoning_efforts")) ??
+    effortVariants(field(capability, "efforts")) ??
+    effortVariants(field(proxy, "efforts")) ??
+    effortVariants(field(item.reasoning, "supported_efforts")) ??
+    (field(options, "type") === "effort" ? effortVariants(field(options, "values")) : undefined)
 }
 
 // Explicit non-chat type labels seen in OpenAI-compatible catalogs. Unknown

@@ -34,17 +34,20 @@ describe("llama.cpp capabilities", () => {
       [`${ORIGIN}/props`]: () =>
         Response.json({
           modalities: { vision: true, audio: false },
-          chat_template_caps: { supports_tools: true },
+          chat_template_caps: { supports_tools: true, reasoning_effort_levels: ["low", "high"] },
         }),
       [`${ORIGIN}/slots`]: () => Response.json([{ n_ctx: 8192 }]),
       [`${ORIGIN}/v1/models`]: () =>
-        Response.json({ data: [{ id: "qwen", meta: { n_ctx: 1024 } }] }),
+        Response.json({ data: [{ id: "test-model", meta: { n_ctx: 1024 } }] }),
     })
 
     const result = await probe(ORIGIN, "llamacpp")
 
     expect(result.kind).toBe("llamacpp")
-    expect(result.models).toEqual([{ id: "qwen", context: 8192, toolcall: true, vision: true }])
+    expect(result.models).toEqual([{
+      id: "test-model", context: 8192, toolcall: true, vision: true,
+      reasoningVariants: [{ id: "low", effort: "low" }, { id: "high", effort: "high" }],
+    }])
     expect(calls).toContain(`${ORIGIN}/props`)
     expect(calls).toContain(`${ORIGIN}/slots`)
   })

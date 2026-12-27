@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { effortVariants } from "../reasoning"
 import type { LocalModel, LocalTarget } from "../types"
 import { warnProvider, type ProviderImpl } from "./shared"
 
@@ -23,6 +24,7 @@ const TagModelSchema = z.object({
 
 const ShowResponseSchema = z.object({
   capabilities: z.array(z.string()).optional(),
+  thinking: z.unknown().optional(),
 })
 
 type ShowInfo = z.infer<typeof ShowResponseSchema>
@@ -93,13 +95,31 @@ function embeddingOnly(capabilities: string[] | undefined) {
   return capabilities?.includes("embedding") === true && capabilities.includes("completion") === false
 }
 
+function thinkingVariants(info: ShowInfo | undefined) {
+  const thinking = info?.thinking
+  if (!thinking || typeof thinking !== "object" || !("values" in thinking) || !Array.isArray(thinking.values)) return
+  const values = thinking.values
+  const named = effortVariants(values) ?? []
+  // Ollama maps a recognized non-none compatibility effort to `true` for
+  // boolean-only models. `false` alone describes a non-thinking model.
+  // Named controls take precedence when the engine offers them.
+  if (!named.length && !values.includes(true)) return []
+  const result = values.includes(false) && !named.some(({ id }) => id === "none")
+    ? [{ id: "none", effort: "none" }, ...named]
+    : named
+  if (!named.length && values.includes(true)) return [...result, { id: "on", effort: "medium" }]
+  return result
+}
+
 function toModel(id: string, context: number, extra: ShowInfo | undefined): LocalModel | undefined {
   if (embeddingOnly(extra?.capabilities)) return undefined
+  const reasoningVariants = thinkingVariants(extra)
   return {
     id,
     context,
     toolcall: extra?.capabilities?.includes("tools") ?? false,
     vision: extra?.capabilities?.includes("vision") ?? false,
+    ...(reasoningVariants !== undefined ? { reasoningVariants } : {}),
   }
 }
 

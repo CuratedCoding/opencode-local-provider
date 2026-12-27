@@ -196,10 +196,27 @@ var exo_default = exo;
 
 // src/providers/llamacpp.ts
 import { z as z2 } from "zod";
+
+// src/reasoning.ts
+function effortVariants(levels) {
+  if (!Array.isArray(levels))
+    return;
+  const names = levels.filter((level) => typeof level === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(level));
+  if (levels.length > 0 && names.length === 0)
+    return;
+  return [...new Set(names)].filter((level) => level !== "default").map((effort) => ({ id: effort, effort }));
+}
+
+// src/providers/llamacpp.ts
 var PropsSchema = z2.object({
   default_generation_settings: z2.object({ n_ctx: z2.number().optional() }).optional(),
   modalities: z2.object({ vision: z2.boolean().optional() }).nullish(),
-  chat_template_caps: z2.object({ supports_tools: z2.boolean().optional() }).nullish()
+  chat_template_caps: z2.object({
+    supports_tools: z2.boolean().optional(),
+    reasoning_effort_levels: z2.unknown().optional(),
+    reasoning_effort_options: z2.unknown().optional(),
+    reasoning_effort_rejected: z2.unknown().optional()
+  }).nullish()
 });
 var SlotsSchema = z2.array(z2.object({ n_ctx: z2.number().optional() }));
 var ModelsResponseSchema2 = z2.object({
@@ -219,6 +236,11 @@ async function runtimeInfo(url, headers) {
       const parsed = PropsSchema.parse(await propsRes.json());
       info.vision = parsed.modalities?.vision;
       info.toolcall = parsed.chat_template_caps?.supports_tools;
+      const variants = effortVariants(parsed.chat_template_caps?.reasoning_effort_options) ?? effortVariants(parsed.chat_template_caps?.reasoning_effort_levels);
+      if (variants !== undefined) {
+        const rejected = parsed.chat_template_caps?.reasoning_effort_rejected;
+        info.reasoningVariants = variants.filter(({ effort }) => !Array.isArray(rejected) || !rejected.includes(effort));
+      }
       if (parsed.default_generation_settings?.n_ctx) {
         info.context = parsed.default_generation_settings.n_ctx;
         return info;
@@ -269,7 +291,8 @@ async function probe2(url, headers) {
     id: item.id,
     context: Number(running.context ?? item.meta?.n_ctx ?? item.meta?.n_ctx_train ?? 0),
     toolcall: running.toolcall ?? false,
-    vision: running.vision ?? false
+    vision: running.vision ?? false,
+    ...running.reasoningVariants !== undefined ? { reasoningVariants: running.reasoningVariants } : {}
   }));
 }
 var llamacpp = {
@@ -295,6 +318,8 @@ var ModelItemSchema = z3.object({
   model_type: z3.unknown().optional(),
   capabilities: z3.unknown().optional(),
   supported_parameters: z3.unknown().optional(),
+  reasoning: z3.unknown().optional(),
+  reasoning_options: z3.unknown().optional(),
   architecture: z3.unknown().optional(),
   meta: z3.unknown().optional()
 });
@@ -356,13 +381,24 @@ function modelFromListing(item) {
   const capabilities = capabilityList(item.capabilities);
   const name = typeof item.name === "string" ? item.name.trim() : "";
   const evidence = capabilityEvidence(item);
+  const reasoningVariants = listingReasoningVariants(item);
   return {
     id: item.id,
     ...name && name !== item.id ? { name } : {},
     context: number(item.context_length) ?? number(item.context_window) ?? number(item.max_context_length) ?? number(item.max_model_len) ?? number(field(item.meta, "n_ctx")) ?? number(field(item.meta, "n_ctx_train")) ?? 0,
     toolcall: evidence.toolcall ?? capabilities.some((item) => ["tools", "tool_use", "function_calling"].includes(item)),
-    vision: evidence.vision ?? false
+    vision: evidence.vision ?? false,
+    ...reasoningVariants !== undefined ? { reasoningVariants } : {}
   };
+}
+function listingReasoningVariants(item) {
+  const capability = field(item.capabilities, "reasoning");
+  const proxy = field(field(item.meta, "llamaswap"), "reasoning");
+  const options = Array.isArray(item.reasoning_options) ? item.reasoning_options.find((option) => field(option, "type") === "effort") : item.reasoning_options;
+  if ([capability, proxy, item.reasoning].some((entry) => entry === false || field(entry, "supported") === false)) {
+    return [];
+  }
+  return effortVariants(field(item.capabilities, "reasoning_efforts")) ?? effortVariants(field(capability, "efforts")) ?? effortVariants(field(proxy, "efforts")) ?? effortVariants(field(item.reasoning, "supported_efforts")) ?? (field(options, "type") === "effort" ? effortVariants(field(options, "values")) : undefined);
 }
 var NONCHAT_TYPES = new Set([
   "embedding",
@@ -500,8 +536,9 @@ async function probe4(url, headers, target) {
       return model;
     const running = await runtimeInfo(`${url}/upstream/${item.id}`, headers);
     const context = running.context && running.context > 0 ? running.context : undefined;
-    if (!context && running.toolcall === undefined && running.vision === undefined)
+    if (!context && running.toolcall === undefined && running.vision === undefined && running.reasoningVariants === undefined) {
       return model;
+    }
     const reported = {
       ...evidence,
       ...running.toolcall !== undefined ? { toolcall: running.toolcall } : {},
@@ -512,6 +549,7 @@ async function probe4(url, headers, target) {
       context: context ?? model.context,
       toolcall: running.toolcall ?? model.toolcall,
       vision: running.vision ?? model.vision,
+      ...model.reasoningVariants === undefined && running.reasoningVariants !== undefined ? { reasoningVariants: running.reasoningVariants } : {},
       live: true,
       ...context === undefined ? { liveContext: false } : {},
       ...reported.toolcall !== undefined || reported.vision !== undefined ? { reported } : {}
@@ -681,7 +719,8 @@ var TagModelSchema = z7.object({
   model: z7.string().min(1).optional()
 });
 var ShowResponseSchema = z7.object({
-  capabilities: z7.array(z7.string()).optional()
+  capabilities: z7.array(z7.string()).optional(),
+  thinking: z7.unknown().optional()
 });
 function positive2(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -741,14 +780,29 @@ async function show(url, model, headers) {
 function embeddingOnly(capabilities) {
   return capabilities?.includes("embedding") === true && capabilities.includes("completion") === false;
 }
+function thinkingVariants(info) {
+  const thinking = info?.thinking;
+  if (!thinking || typeof thinking !== "object" || !("values" in thinking) || !Array.isArray(thinking.values))
+    return;
+  const values = thinking.values;
+  const named = effortVariants(values) ?? [];
+  if (!named.length && !values.includes(true))
+    return [];
+  const result = values.includes(false) && !named.some(({ id }) => id === "none") ? [{ id: "none", effort: "none" }, ...named] : named;
+  if (!named.length && values.includes(true))
+    return [...result, { id: "on", effort: "medium" }];
+  return result;
+}
 function toModel(id, context, extra) {
   if (embeddingOnly(extra?.capabilities))
     return;
+  const reasoningVariants = thinkingVariants(extra);
   return {
     id,
     context,
     toolcall: extra?.capabilities?.includes("tools") ?? false,
-    vision: extra?.capabilities?.includes("vision") ?? false
+    vision: extra?.capabilities?.includes("vision") ?? false,
+    ...reasoningVariants !== undefined ? { reasoningVariants } : {}
   };
 }
 async function psContexts(url, headers) {
@@ -888,7 +942,8 @@ var ModelItemSchema3 = z8.object({
   id: z8.string().min(1),
   loaded: z8.boolean(),
   model_type: z8.string().min(1),
-  max_context_window: z8.number().optional()
+  max_context_window: z8.number().optional(),
+  reasoning_levels: z8.unknown().optional()
 });
 function positive3(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -935,12 +990,16 @@ async function probe8(url, headers, target) {
     warnProvider(`oMLX listing skipped ${invalid} invalid model record${invalid === 1 ? "" : "s"}`);
   }
   const loadedOnly = target?.includeUnloaded !== true;
-  return records.filter((model) => model.model_type === "llm" || model.model_type === "vlm").filter((model) => !loadedOnly || model.loaded === true).map((model) => ({
-    id: model.id,
-    context: positive3(model.max_context_window) ?? 0,
-    toolcall: true,
-    vision: model.model_type === "vlm"
-  }));
+  return records.filter((model) => model.model_type === "llm" || model.model_type === "vlm").filter((model) => !loadedOnly || model.loaded === true).map((model) => {
+    const reasoningVariants = effortVariants(model.reasoning_levels);
+    return {
+      id: model.id,
+      context: positive3(model.max_context_window) ?? 0,
+      toolcall: true,
+      vision: model.model_type === "vlm",
+      ...reasoningVariants !== undefined ? { reasoningVariants } : {}
+    };
+  });
 }
 var omlx = {
   detect: detect8,
@@ -985,12 +1044,14 @@ async function probe9(url, headers) {
   }
   return body.data.filter(isChatModel).map((item) => {
     const evidence = capabilityEvidence(item);
-    const context = typeof item.max_model_len === "number" && item.max_model_len > 0 ? item.max_model_len : modelFromListing(item).context;
+    const listed = modelFromListing(item);
+    const context = typeof item.max_model_len === "number" && item.max_model_len > 0 ? item.max_model_len : listed.context;
     return {
       id: item.id,
       context,
       toolcall: evidence.toolcall ?? true,
-      vision: evidence.vision ?? item.id.toLowerCase().includes("vl")
+      vision: evidence.vision ?? item.id.toLowerCase().includes("vl"),
+      ...listed.reasoningVariants !== undefined ? { reasoningVariants: listed.reasoningVariants } : {}
     };
   });
 }
@@ -1337,7 +1398,10 @@ function buildModels(target, url, list, apiKey) {
       providerID: LOCAL_PROVIDER_ID,
       name: name(target, model),
       capabilities: { tools: model.toolcall, input, output: ["text"] },
-      variants: [],
+      variants: (model.reasoningVariants ?? []).map(({ id, effort }) => ({
+        id,
+        settings: { reasoningEffort: effort }
+      })),
       time: { released: 0 },
       cost: [],
       status: "active",

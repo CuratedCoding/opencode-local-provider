@@ -11,12 +11,19 @@ export type CapabilityEvidence = {
   vision?: boolean
 }
 
+// A selectable effort that the server advertises or explicitly supports.
+export type ReasoningVariant = {
+  id: string
+  effort: string
+}
+
 export type LocalModel = {
   id: string
   name?: string
   context: number
   toolcall: boolean
   vision: boolean
+  reasoningVariants?: ReasoningVariant[]
   // Read from the running server rather than a listing, so it can be
   // remembered for when the model is unloaded.
   live?: boolean

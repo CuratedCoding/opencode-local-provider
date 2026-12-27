@@ -1,5 +1,6 @@
 import { z } from "zod"
-import type { LocalModel } from "../types"
+import { effortVariants } from "../reasoning"
+import type { LocalModel, ReasoningVariant } from "../types"
 import type { ProviderImpl } from "./shared"
 
 const PropsSchema = z.object({
@@ -7,7 +8,12 @@ const PropsSchema = z.object({
     .object({ n_ctx: z.number().optional() })
     .optional(),
   modalities: z.object({ vision: z.boolean().optional() }).nullish(),
-  chat_template_caps: z.object({ supports_tools: z.boolean().optional() }).nullish(),
+  chat_template_caps: z.object({
+    supports_tools: z.boolean().optional(),
+    reasoning_effort_levels: z.unknown().optional(),
+    reasoning_effort_options: z.unknown().optional(),
+    reasoning_effort_rejected: z.unknown().optional(),
+  }).nullish(),
 })
 
 const SlotsSchema = z.array(z.object({ n_ctx: z.number().optional() }))
@@ -27,6 +33,7 @@ export type RuntimeInfo = {
   context?: number
   vision?: boolean
   toolcall?: boolean
+  reasoningVariants?: ReasoningVariant[]
 }
 
 // What a running llama-server reports about the model it has loaded.
@@ -41,6 +48,12 @@ export async function runtimeInfo(url: string, headers?: Record<string, string>)
       const parsed = PropsSchema.parse(await propsRes.json())
       info.vision = parsed.modalities?.vision
       info.toolcall = parsed.chat_template_caps?.supports_tools
+      const variants = effortVariants(parsed.chat_template_caps?.reasoning_effort_options) ??
+        effortVariants(parsed.chat_template_caps?.reasoning_effort_levels)
+      if (variants !== undefined) {
+        const rejected = parsed.chat_template_caps?.reasoning_effort_rejected
+        info.reasoningVariants = variants.filter(({ effort }) => !Array.isArray(rejected) || !rejected.includes(effort))
+      }
       if (parsed.default_generation_settings?.n_ctx) {
         info.context = parsed.default_generation_settings.n_ctx
         return info
@@ -108,6 +121,7 @@ async function probe(url: string, headers?: Record<string, string>): Promise<Loc
     ),
     toolcall: running.toolcall ?? false,
     vision: running.vision ?? false,
+    ...(running.reasoningVariants !== undefined ? { reasoningVariants: running.reasoningVariants } : {}),
   }))
 }
 

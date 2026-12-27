@@ -182,7 +182,10 @@ export function buildModels(target: string, url: string, list: LocalModel[], api
       providerID: LOCAL_PROVIDER_ID,
       name: name(target, model),
       capabilities: { tools: model.toolcall, input, output: ["text"] },
-      variants: [],
+      variants: (model.reasoningVariants ?? []).map(({ id, effort }) => ({
+        id,
+        settings: { reasoningEffort: effort },
+      })),
       time: { released: 0 },
       cost: [],
       status: "active",
