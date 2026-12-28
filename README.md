@@ -1,5 +1,7 @@
 # *opencode-local-provider* OpenCode Plugin
 
+![OpenCode local provider model picker and reasoning effort options](assets/opencode-local-provider.jpg)
+
 > CuratedCoding's repair of [thedonmon/opencode-local-provider](https://github.com/thedonmon/opencode-local-provider), based on version 0.3.1 of `@0xdon0/opencode-local-provider` and originally forked from [goniz/opencode-local-provider](https://github.com/goniz/opencode-local-provider). Install only one variant at a time.
 
 **Current CuratedCoding release** · [v0.3.1-curated.4](https://github.com/CuratedCoding/opencode-local-provider/releases/tag/v0.3.1-curated.4) · [Installation](#install) · [Uninstall and rollback](#uninstall-or-switch-versions)
