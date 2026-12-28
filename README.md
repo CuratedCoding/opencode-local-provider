@@ -497,4 +497,4 @@ opencode plugin $PWD
 
 ## License
 
-MIT
+The plugin is distributed under the [MIT License](LICENSE).
